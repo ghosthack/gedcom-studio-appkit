@@ -239,6 +239,10 @@ public enum Ui {
         s.alignment = .centerY
         s.spacing = gap
         s.distribution = .gravityAreas
+        // icons keep their size; the text takes what is left
+        for v in views where v is NSImageView || v is NSButton {
+            v.setContentHuggingPriority(.required, for: .horizontal)
+        }
         // from the left, even when the row is stretched wider than its views
         s.setViews(views, in: .leading)
         s.setHuggingPriority(.defaultHigh, for: .horizontal)
@@ -581,12 +585,15 @@ public final class Columns: NSView {
             bottomAnchor.constraint(greaterThanOrEqualTo: left.bottomAnchor),
             bottomAnchor.constraint(greaterThanOrEqualTo: right.bottomAnchor),
         ]
-        // as tall as the taller column (the >= above), no taller
-        let fit1 = bottomAnchor.constraint(equalTo: left.bottomAnchor)
-        fit1.priority = .defaultHigh
-        let fit2 = bottomAnchor.constraint(equalTo: right.bottomAnchor)
-        fit2.priority = .defaultHigh
-        wideConstraints += [fit1, fit2]
+        // each column as tall as its content (as in Java), the whole as tall as the
+        // taller one (the >= above): weak pulls toward zero, like fittingSize's
+        let fit = heightAnchor.constraint(equalToConstant: 0)
+        fit.priority = .fittingSizeCompression
+        let fitLeft = left.heightAnchor.constraint(equalToConstant: 0)
+        fitLeft.priority = NSLayoutConstraint.Priority(49)
+        let fitRight = right.heightAnchor.constraint(equalToConstant: 0)
+        fitRight.priority = NSLayoutConstraint.Priority(49)
+        wideConstraints += [fit, fitLeft, fitRight]
         narrowConstraints = [
             left.leadingAnchor.constraint(equalTo: leadingAnchor),
             left.trailingAnchor.constraint(equalTo: trailingAnchor),
