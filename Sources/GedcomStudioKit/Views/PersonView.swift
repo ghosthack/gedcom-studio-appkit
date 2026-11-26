@@ -21,12 +21,12 @@ enum PersonView {
         if !p.halfSiblings.isEmpty {
             right.add(Ui.section("Half-siblings", "users", PersonChip.grid(actions, p.halfSiblings, 1, context: p)))
         }
-        // With View ▸ Hide Divorced Families, divorced families are left out until
-        // the "Show" link under the others asks for them.
+        // A family marked hidden (`1 _HIDE Y`) is left out until the link after the
+        // others asks for it; its own page and every list still show it.
         var hidden: [NSView] = []
         for f in newestFirst(p.families) {
             let v = right.add(family(p, f, actions))
-            if f.divorced && Prefs.hideDivorced { v.isHidden = true; hidden.append(v) }
+            if f.hidden { v.isHidden = true; hidden.append(v) }
         }
         if !hidden.isEmpty {
             var reveal: NSView?
@@ -259,7 +259,7 @@ enum PersonView {
     }
 
     static func hiddenLabel(_ n: Int) -> String {
-        n == 1 ? "Show 1 divorced family" : "Show \(n) divorced families"
+        n == 1 ? "Show 1 hidden family" : "Show \(n) hidden families"
     }
 
     static func familyYear(_ f: Model.OwnFamily) -> Int? {

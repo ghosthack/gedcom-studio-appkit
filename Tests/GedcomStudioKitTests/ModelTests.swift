@@ -13,7 +13,7 @@ let modelTestPerson = """
              "siblings":[{"key":"I5","name":"Paolo Rossi"}]}],
  "halfSiblings":[],
  "families":[{"family":"F2","role":"wife","partner":{"key":"I2","name":"Marco Bianchi","surname":"Bianchi","sex":"M"},
-              "married":{"tag":"MARR","label":"Married","date":"1875","year":1875},"divorced":false,
+              "married":{"tag":"MARR","label":"Married","date":"1875","year":1875},"divorced":false,"hidden":true,
               "children":[{"key":"I6","name":"Luca Bianchi"}]}],
  "notes":["n"],"photos":[{"url":"/u?sig=1","file":"p.jpg","title":"","date":"","crop":{"left":1,"top":2,"width":3,"height":4}},
                          {"url":null,"file":"q.jpg","title":"Q","date":"","crop":null}],
@@ -35,6 +35,7 @@ struct ModelTests {
         XCTAssertNil(p.photos[1].crop)
         XCTAssertEqual("12 JUN 1850", p.fields["birth.date"])
         XCTAssertEqual("1875", p.families.first?.married?.date)
+        XCTAssertEqual(true, p.families.first?.hidden)
     }
 
     @Test func testListsEveryoneWhoCanBeUnlinkedWithTheirPath() throws {

@@ -611,7 +611,8 @@ final class EditDialog: DlgController {
         self.openRecord = openRecord
         datesHint = dates
         shown = content
-        nameDefs = defs.filter { $0.group == "name" }
+        // a person's name fields; a family's `hidden` (`1 _HIDE Y`), its other fields being the events
+        nameDefs = defs.filter { replyKey == "family" ? $0.key == "hidden" : $0.group == "name" }
         var nameFields = OrderedStrings()
         for d in nameDefs { nameFields[d.key] = content.fields[d.key] ?? "" }
         session = EditSession(nameFields)
@@ -679,7 +680,11 @@ final class EditDialog: DlgController {
             form.add(Dlg.row(Dlg.rowLabel("Nicknames", labelWidth), [field]))
         }
 
-        form.add(Dlg.header("Events", first: content.names == nil))
+        if content.names == nil && !nameDefs.isEmpty {
+            form.add(Dlg.header("Person pages", first: true))
+            for d in nameDefs { form.add(fieldRow(d, content.fields)) }
+        }
+        form.add(Dlg.header("Events", first: content.names == nil && nameDefs.isEmpty))
         form.add(lists[.events]!)
         for e in content.events { _ = addEvent(e.tag, e.ref, e.fields, e.details) }
         addEventButton = Dlg.addButton("Add event…", "Add an event or a fact") { [weak self] in self?.showAddMenu() }
@@ -702,7 +707,7 @@ final class EditDialog: DlgController {
 
     private func fieldRow(_ def: Model.FieldDef, _ fields: OrderedStrings) -> NSView {
         let ed = editor(def, fields[def.key] ?? "")
-        let grow = def.kind != "sex"
+        let grow = def.kind != "sex" && def.kind != "yesno"
         var cells = [ed.component]
         if !grow {
             let spacer = NSView()
@@ -724,6 +729,13 @@ final class EditDialog: DlgController {
             popup.selectItem(at: index(value))
             ed = Editor(def: f, component: popup, get: { codes[max(0, popup.indexOfSelectedItem)] },
                         set: { popup.selectItem(at: index($0)) })
+        } else if f.kind == "yesno" {
+            let box = NSButton(checkboxWithTitle: f.key == "hidden" ? "Hide this family on person pages" : f.label, target: nil, action: nil)
+            box.translatesAutoresizingMaskIntoConstraints = false
+            box.state = value == "yes" ? .on : .off
+            box.setAccessibilityLabel(f.label)
+            ed = Editor(def: f, component: box, get: { box.state == .on ? "yes" : "no" },
+                        set: { box.state = $0 == "yes" ? .on : .off })
         } else {
             let field = FormField.make(value, placeholder: f.label, name: f.label)
             ed = Editor(def: f, component: field, get: { field.stringValue }, set: { field.stringValue = $0 })

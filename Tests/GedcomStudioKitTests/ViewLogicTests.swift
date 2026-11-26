@@ -13,6 +13,11 @@ struct ViewLogicTests {
         Model.PersonSummary(key: key, name: name)
     }
 
+    @Test func testTheLinkToHiddenFamilies() {
+        XCTAssertEqual("Show 1 hidden family", PersonView.hiddenLabel(1))
+        XCTAssertEqual("Show 3 hidden families", PersonView.hiddenLabel(3))
+    }
+
     @Test func testAgesOnTheTimeline() {
         let death = Model.Event(tag: "DEAT", label: "Died", type: "", date: "1920", year: 1920, place: "", value: "")
         let birth = Model.Event(tag: "BIRT", label: "Born", type: "", date: "1850", year: 1850, place: "", value: "")
@@ -26,7 +31,7 @@ struct ViewLogicTests {
     @Test func testOwnFamiliesMostRecentFirst() {
         func fam(_ key: String, married: Int? = nil, childBorn: [String] = []) -> Model.OwnFamily {
             let m = married.map { Model.Event(tag: "MARR", label: "Married", type: "", date: "\($0)", year: $0, place: "", value: "") }
-            return Model.OwnFamily(family: key, role: "husband", partner: nil, married: m, divorced: false,
+            return Model.OwnFamily(family: key, role: "husband", partner: nil, married: m, divorced: false, hidden: false,
                                    children: childBorn.map { Model.PersonSummary(key: "I" + $0, name: "", born: $0) })
         }
         let families = [

@@ -41,6 +41,25 @@ struct WindowTests {
         return out
     }
 
+    /// The strings a person sees: hidden views and what is in them are left out.
+    func shownTexts(_ v: NSView?) -> [String] {
+        guard let v, !v.isHidden else { return [] }
+        var out: [String] = []
+        if let t = v as? NSTextField { out.append(t.stringValue) }
+        if let b = v as? NSButton { out.append(b.title) }
+        for s in v.subviews { out += shownTexts(s) }
+        if let sv = v as? NSScrollView { out += shownTexts(sv.documentView) }
+        return out
+    }
+
+    func find<T: NSView>(_ v: NSView?, _ type: T.Type, _ ok: (T) -> Bool) -> T? {
+        guard let v else { return nil }
+        if let t = v as? T, ok(t) { return t }
+        for s in v.subviews { if let found = find(s, type, ok) { return found } }
+        if let sv = v as? NSScrollView { return find(sv.documentView, type, ok) }
+        return nil
+    }
+
     func close(_ w: MainWindow, _ f: Model.FileInfo, _ api: Api) {
         w.saveState()
         _ = try? api.close(f.id, force: true)
@@ -136,6 +155,40 @@ struct WindowTests {
         d.externalChange(EditDialog.Content.of(changed))
         XCTAssertTrue(d.bannerMessage?.contains("just changed elsewhere") ?? false, d.bannerMessage ?? "nil")
         d.dispose()
+        close(w, f, api)
+    }
+
+    @Test func testAHiddenFamilyIsLeftOffThePersonPageUntilAskedFor() async throws {
+        let (w, api, f) = try await window("mediciFamily.ged")
+        XCTAssertEqual("I1", f.home)
+        let defs = try await Screenshots.background { try api.fields() }
+        let fam = try await Screenshots.background { try api.family(f.id, "F1") }
+        nonisolated(unsafe) var sent: JsonObject?
+        let d = EditDialog(owner: w.window!, title: "Edit", subtitle: "", face: NSView(), kind: "family", replyKey: "family",
+                           defs: defs.family, dates: defs.dates, content: EditDialog.Content.of(fam),
+                           save: { body in sent = body; return JsonObject() }, done: { _ in }, openRecord: { _ in })
+        XCTAssertNotNil(find(d.window?.contentView, NSButton.self) { $0.title == "Hide this family on person pages" })
+        XCTAssertEqual("no", d.field("hidden"))
+        XCTAssertNil(d.field("divorced"), "the divorce is an event in this form")
+        d.setField("hidden", "yes")
+        let r = d.request()
+        XCTAssertEqual("{\"hidden\":\"yes\"}", Json.write(r["set"] ?? .null))
+        XCTAssertEqual("{\"hidden\":\"no\"}", Json.write(r["seen"] ?? .null))
+        d.save()
+        try await until("the save") { sent != nil }
+        d.dispose()
+
+        _ = try await Screenshots.background { try api.editFamily(f.id, "F1", set: ["hidden": "yes"], seen: ["hidden": "no"]) }
+        try await until("the page to hide the family") { self.shownTexts(w.page).contains("Show 1 hidden family") }
+        XCTAssertFalse(shownTexts(w.page).contains("Family F1"), "\(shownTexts(w.page))")
+        find(w.page, LinkLabel.self) { $0.text.stringValue == "Show 1 hidden family" }?.onClick?()
+        XCTAssertTrue(shownTexts(w.page).contains("Family F1"), "\(shownTexts(w.page))")
+        XCTAssertFalse(shownTexts(w.page).contains("Show 1 hidden family"))
+
+        let shown = w.pagesShown
+        w.go(.familyPage("F1"))
+        try await until("the family") { w.pagesShown > shown }
+        XCTAssertTrue(shownTexts(w.page).contains { $0.contains("Hidden on person pages") }, "\(shownTexts(w.page))")
         close(w, f, api)
     }
 

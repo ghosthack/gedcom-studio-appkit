@@ -217,10 +217,12 @@ public enum Model {
         public var partner: PersonSummary?
         public var married: Event?
         public var divorced: Bool
+        /// The family is marked `1 _HIDE Y`, so the person page leaves it out until asked.
+        public var hidden: Bool
         public var children: [PersonSummary]
         static func from(_ m: JsonObject) -> OwnFamily {
             OwnFamily(family: str(m, "family"), role: str(m, "role"), partner: summary(m, "partner"),
-                      married: Event.from(map(m, "married")), divorced: bool(m, "divorced"),
+                      married: Event.from(map(m, "married")), divorced: bool(m, "divorced"), hidden: bool(m, "hidden"),
                       children: list(m, "children", PersonSummary.from))
         }
     }

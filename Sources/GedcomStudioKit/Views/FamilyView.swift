@@ -17,6 +17,7 @@ enum FamilyView {
         if !f.married.isBlank { facts.append("Married " + f.married) }
         facts.append(f.children.isEmpty ? "No children" : f.children.count == 1 ? "1 child" : "\(f.children.count) children")
         if f.fields["divorced"] == "yes" { facts.append("Divorced") }
+        if f.fields["hidden"] == "yes" { facts.append("Hidden on person pages") }
         let line = Ui.wrapping(facts.joined(separator: "   ·   "))
         line.font = Ui.font(1)
         line.textColor = Ui.muted
