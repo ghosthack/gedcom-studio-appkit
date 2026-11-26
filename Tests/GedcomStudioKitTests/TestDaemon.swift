@@ -56,7 +56,9 @@ enum TestDaemon {
 
     /// A copy of a fixture in a fresh temp dir, so edits and saves don't touch the original.
     static func copyFixture(_ name: String) -> String {
-        let src = Bundle.module.url(forResource: "fixtures/" + name, withExtension: nil)!
+        // The fixtures live with the core tests; this target has no resources of its own.
+        let src = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("GedcomCoreTests/fixtures/" + name)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gsh-fixture-\(UUID().uuidString)")
         try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let dst = dir.appendingPathComponent(name)

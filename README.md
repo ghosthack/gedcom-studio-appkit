@@ -4,7 +4,10 @@ A native macOS port of [gedcom-studio](https://github.com/ghosthack/gedcom-studi
 AppKit and Swift, with no third-party packages. The desktop app, the `gedcom-shell`
 CLI and the daemon that serves the web app are all ported. See [PORTING.md](PORTING.md).
 
-Work in progress.
+Everything is built on the same daemon as the Java version and speaks the same HTTP API,
+so the Swift and Java shells, desktop apps and the web app can be mixed freely. The Swift
+side keeps its own state in `~/.gedcom-shell-swift` and listens on port 7390, so it never
+touches a Java install (`~/.gedcom-shell`, port 7380).
 
 ## The desktop app (Gedcom Studio)
 
@@ -47,14 +50,44 @@ GEDCOM_SHELL_DAEMON_CMD="java -jar ../gedcom-studio/core/target/gedcom-shell.jar
 both themes to PNGs (the Java `Screenshots` tool; it draws the views itself, so it needs
 no screen recording permission).
 
-Tests use Swift Testing (the Command Line Tools ship no XCTest). With only the Command
-Line Tools, SwiftPM may not find the Testing macros; pass their plugin path:
+## The shell and the daemon (`gedcom-shell`)
+
+The same commands as the Java `gedcom-shell`, with the same output (checked byte for byte
+against the Java jar). See the Java README for the shell itself.
 
 ```sh
-swift test --scratch-path .build-app -Xswiftc -plugin-path \
-  -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing \
-  --filter 'GedcomJSONTests|GedcomStudioKitTests'
+swift build --product gedcom-shell     # or use the one in "dist/Gedcom Studio.app/Contents/MacOS"
+gedcom-shell FILE.ged                  # interactive; starts the daemon if needed
+gedcom-shell FILE.ged -c 'ls; show'    # scripted; uses the daemon only if it is running
+gedcom-shell -S FILE.ged               # standalone, no daemon
+gedcom-shell web FILE.ged              # the web app, in your browser
+gedcom-shell daemon start|status|pair FILE.ged|stop [--force]|run [--port N --bind A --tls KS.p12]
 ```
 
-The tests that talk to a daemon start the Java one (`../gedcom-studio/core/target/gedcom-shell.jar`,
-or `GEDCOM_SHELL_JAR`) in a temp home on a free port, and are skipped without java.
+Differences from the Java daemon:
+- TLS takes a PKCS#12 keystore only (`keytool -importkeystore -deststoretype pkcs12`
+  converts a JKS one). The password comes from `GEDCOM_SHELL_TLS_PASSWORD` or `tls.password`.
+- Shell history goes to `~/.gedcom_shell_swift_history`.
+- A Swift daemon started on a port a Java daemon left seconds before can fail to bind for
+  about 30 s (TIME_WAIT; Network.framework has no SO_REUSEADDR).
+- Outside an app bundle, the `GedcomStudio_GedcomDaemon.bundle` resource bundle (the web
+  app) must sit next to the executable.
+
+## Tests
+
+Tests use Swift Testing (the Command Line Tools ship no XCTest). `scripts/test.sh` builds
+and runs one target the way the Command Line Tools allow:
+
+```sh
+for t in GedcomJSONTests GedcomCoreTests GedcomShellTests GedcomDaemonTests GedcomStudioKitTests; do
+  scripts/test.sh $t
+done
+scripts/test.sh GedcomDaemonTests CrossCompat    # a filter
+```
+
+With Xcode installed, plain `swift test` works too.
+
+The comparison tests (the shell's golden run, the daemon's cross-compatibility suite) and
+the app's window tests start the Java jar (`../gedcom-studio/core/target/gedcom-shell.jar`,
+or `GEDCOM_SHELL_JAR`/`GEDCOM_JAVA_JAR`) in a temp home on a free port, and are skipped
+without java.
