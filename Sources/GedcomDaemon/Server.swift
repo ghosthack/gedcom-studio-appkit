@@ -176,6 +176,9 @@ public final class Server: @unchecked Sendable {
     public func stop() {
         state.lock()
         if stopping {
+            // another call is at it: let this one return once it is done, so a
+            // caller can start the next daemon right after (Java returns at once)
+            while !isStopped { state.wait() }
             state.unlock()
             return
         }
