@@ -734,6 +734,11 @@ final class EditDialog: DlgController {
 
     private func editorFor(_ key: String) -> Editor? { editors.first { $0.0 == key }?.1 }
 
+    /// A name field's value as the form shows it, and typing into it (for tests).
+    func field(_ key: String) -> String? { editorFor(key)?.get() }
+    func setField(_ key: String, _ value: String) { editorFor(key)?.set(value) }
+    var bannerMessage: String? { banner.isHidden ? nil : banner.message }
+
     private static func sized(_ f: FormField, _ width: CGFloat) -> FormField {
         let c = f.widthAnchor.constraint(equalToConstant: width)
         c.priority = .defaultHigh
