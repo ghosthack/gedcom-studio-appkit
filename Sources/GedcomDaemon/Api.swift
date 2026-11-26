@@ -629,7 +629,7 @@ final class Api: @unchecked Sendable {
         if key.hasSuffix(".place") { return "place" }
         switch key {
         case "sex": return "sex"
-        case "deceased", "divorced": return "yesno"
+        case "deceased", "divorced", "hidden": return "yesno"
         default: return "text"
         }
     }
@@ -643,6 +643,7 @@ final class Api: @unchecked Sendable {
         case "sex": return "Sex"
         case "deceased": return "Deceased"
         case "divorced": return "Divorced"
+        case "hidden": return "Hidden"
         default:
             let words = key.jReplace(".", " ")
             return words.prefix(1).uppercased() + words.dropFirst()

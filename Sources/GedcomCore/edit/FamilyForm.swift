@@ -1,10 +1,10 @@
-/// The editable view of a family: marriage and divorce, as a `field: value`
-/// form like [PersonForm]. Who belongs to the family is changed with
+/// The editable view of a family: marriage, divorce and whether person pages
+/// hide it, as a `field: value` form like [PersonForm]. Who belongs to the family is changed with
 /// `link` and `unlink`, not here; the form lists them as comments.
 public enum FamilyForm {
 
     public enum Field: CaseIterable, Hashable, Sendable, CustomStringConvertible {
-        case MARRIAGE_DATE, MARRIAGE_PLACE, DIVORCE_DATE, DIVORCE_PLACE, DIVORCED
+        case MARRIAGE_DATE, MARRIAGE_PLACE, DIVORCE_DATE, DIVORCE_PLACE, DIVORCED, HIDDEN
 
         public var key: String {
             switch self {
@@ -13,6 +13,7 @@ public enum FamilyForm {
             case .DIVORCE_DATE: "divorce.date"
             case .DIVORCE_PLACE: "divorce.place"
             case .DIVORCED: "divorced"
+            case .HIDDEN: "hidden"
             }
         }
 
@@ -25,6 +26,7 @@ public enum FamilyForm {
             case .DIVORCE_DATE: "DIVORCE_DATE"
             case .DIVORCE_PLACE: "DIVORCE_PLACE"
             case .DIVORCED: "DIVORCED"
+            case .HIDDEN: "HIDDEN"
             }
         }
 
@@ -37,6 +39,7 @@ public enum FamilyForm {
             case "marriageplace", "married.place", "wedding.place": alias = "marriage.place"
             case "divorce", "div", "divorcedate": alias = "divorce.date"
             case "divorceplace": alias = "divorce.place"
+            case "hide", ".hide": alias = "hidden"
             default: alias = n
             }
             return allCases.first { $0.key == alias }
@@ -63,6 +66,7 @@ public enum FamilyForm {
         v[.DIVORCE_DATE] = n.first("DIV")?.text("DATE") ?? ""
         v[.DIVORCE_PLACE] = n.first("DIV")?.text("PLAC") ?? ""
         v[.DIVORCED] = n.first("DIV") != nil ? "yes" : "no"
+        v[.HIDDEN] = f.hidden() ? "yes" : "no"
         return v
     }
 
@@ -86,6 +90,7 @@ public enum FamilyForm {
             #             BET 1800 AND 1810 · FROM 1914 TO 1918 · (free text)
             #             1850-06-12 and "12 june 1850" are converted for you
             #   divorced  yes or no; a divorce date or place implies yes
+            #   hidden    yes or no; yes hides the family on person pages (saved as _HIDE Y)
 
 
             """
@@ -138,7 +143,7 @@ public enum FamilyForm {
             switch field {
             case .MARRIAGE_DATE, .DIVORCE_DATE: wanted[field] = try Records.date(field.key, v, current[field], gedcom7)
             case .MARRIAGE_PLACE, .DIVORCE_PLACE: wanted[field] = v
-            case .DIVORCED: wanted[field] = try Records.yesNo(field.key, v)
+            case .DIVORCED, .HIDDEN: wanted[field] = try Records.yesNo(field.key, v)
             }
         }
 
@@ -197,7 +202,37 @@ public enum FamilyForm {
             Records.event(rec, "DIV", { $0.insertAfter(LEADING, "DIV", "") },
                           after[.DIVORCE_DATE], after[.DIVORCE_PLACE], true)
         }
+        let hidden = after[.HIDDEN]
+        if hidden == "no" {
+            rec.all("_HIDE").forEach(rec.remove)
+        } else if hidden == "yes" {
+            hide(g, rec)
+        }
         Records.touch(rec, g.isGedcom7())
         return g.updated(f)
+    }
+
+    /// The GEDCOM 7 schema URI that declares `_HIDE` (see the README).
+    public static let HIDE_URI = "https://github.com/ghosthack/gedcom-studio#hidden-families"
+
+    /// Marks the record `1 _HIDE Y`: an existing `_HIDE` line is set to `Y`,
+    /// else a new one goes last, before a `CHAN` (which programs keep last).
+    /// A GEDCOM 7 file declares the extension tag in its header.
+    private static func hide(_ g: Genealogy, _ rec: Node) {
+        if let existing = rec.first("_HIDE") { existing.setValue("Y") }
+        else { rec.insertBefore(["CHAN"], "_HIDE", "Y") }
+        if g.isGedcom7() { declareHide(g) }
+    }
+
+    /// Adds `2 TAG _HIDE <uri>` under the header's `SCHMA` (made after `GEDC`
+    /// if there is none), unless `_HIDE` is declared there already. GEDCOM
+    /// 5.5.1 needs no declaration for an underscore tag.
+    private static func declareHide(_ g: Genealogy) {
+        guard let head = g.header() else { return }
+        var schma = head.first("SCHMA")
+        if let s = schma, s.all("TAG").contains(where: { $0.value.jStrip().jSplit("\\s+")[0].jEquals("_HIDE") }) { return }
+        if schma == nil { schma = head.insertAfter(["GEDC"], "SCHMA", "") }
+        schma!.insert(Int.max, "TAG", "_HIDE " + HIDE_URI)
+        g.updated(head)
     }
 }

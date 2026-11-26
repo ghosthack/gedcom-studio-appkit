@@ -84,6 +84,7 @@ final class Views {
                 "partner", summary(partner),
                 "married", f.event("MARR").map(event),
                 "divorced", f.event("DIV") != nil,
+                "hidden", f.hidden(),
                 "children", f.children.compactMap { g.person($0) }.map(summary)))
         }
         out.put("families", families)
@@ -364,6 +365,7 @@ final class Views {
                     "partner", summary(f.partnerOf(p.id)),
                     "married", f.event("MARR").map(event),
                     "divorced", f.event("DIV") != nil,
+                    "hidden", f.hidden(),
                     "children", children))
             }
             out.put("families", families)

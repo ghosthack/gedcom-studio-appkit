@@ -139,6 +139,8 @@ enum Golden {
         "cd /families/1; unlink husband; unlink wife",
         "edit /families/1 married=\"1 jan 1900\" marriage.place=Roma divorced=yes",
         "edit /families/2 divorce.date=1920; edit /families/2 divorced=no divorce.date=",
+        "edit /families/1 hidden=yes; edit /families/2 hide=y divorced=yes; ls /families",
+        "edit /families/1 hidden=yes; edit /families/1 hidden=yes; edit /families/1 hidden=no; edit /families/2 hidden=maybe",
         "cd /people/2; edit sex=F; cd /people/4; edit deceased=no",
         "edit ~ born=yesterday", "edit ~ colour=red", "add child", "link I1 nowhere",
     ]

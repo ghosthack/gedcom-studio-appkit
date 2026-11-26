@@ -221,6 +221,21 @@ final class FakeEditor: @unchecked Sendable {
         XCTAssertTrue(g.render().jContains("1 DIV Y\n"), "divorced, details unknown")
     }
 
+    @Test func testHiddenFamily() {
+        load(Fixtures.cousins())
+        let r = run("edit @F2@ hidden=yes")
+        XCTAssertTrue(r.jContains("hidden") && r.jContains("no → yes"), r)
+        XCTAssertTrue(g.render().jContains("1 CHIL @I7@\n1 _HIDE Y\n0 @F3@ FAM"), g.render())
+        XCTAssertTrue(run("edit @F2@ hide=y").jContains("no changes"))
+        XCTAssertTrue(run("edit @F2@ hidden=sometimes").jContains("hidden must be yes or no, not 'sometimes'"))
+        XCTAssertTrue(run("ls /families").jContains("F2"), "still listed")
+        run("edit @F2@ hidden=no")
+        XCTAssertFalse(g.render().jContains("_HIDE"))
+        let help = run("help edit")
+        XCTAssertTrue(help.jContains("  edit @F2@ divorced=yes hidden=yes\n"), help)
+        XCTAssertTrue(help.jContains("divorce, divorceplace, hide\n"), help)
+    }
+
     @Test func testFamilyFormInTheEditor() {
         load(Fixtures.cousins())
         fake.steps.append(then(setField("marriage.date", "1934-05-02"), setField("marriage.place", "Genova")))

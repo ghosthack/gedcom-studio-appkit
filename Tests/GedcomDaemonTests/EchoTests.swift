@@ -556,6 +556,35 @@ final class Echo: @unchecked Sendable {
             try e.edit("families/F2", obj("set", obj("divorced", "no")))
             XCTAssertEqual(false, Echo.withKey(list(try e.person("I5")["families"]), "F2")["divorced"])
         }
+
+        @Test func theHiddenFieldOfTheForm() throws {
+            XCTAssertEqual(false, Echo.withKey(list(try e.person("I5")["families"]), "F2")["hidden"])
+            XCTAssertEqual("no", map(try e.family("F2")["fields"])["hidden"])
+            try e.edit("families/F2", obj("set", obj("hidden", "yes"), "seen", obj("hidden", "no")))
+            for who in ["I3", "I5"] {
+                let f2 = Echo.withKey(list(try e.person(who)["families"]), "F2")
+                XCTAssertEqual(true, f2["hidden"])
+                XCTAssertEqual((f2.keys.firstIndex(of: "divorced") ?? -9) + 1, f2.keys.firstIndex(of: "hidden"), "\(f2.keys)")
+            }
+            XCTAssertEqual("yes", map(try e.family("F2")["fields"])["hidden"])
+            let chart = list(try e.client.get(e.f("people/I3/descendants?depth=1"))["families"])[0]
+            XCTAssertEqual(true, chart["hidden"])
+            XCTAssertEqual((chart.keys.firstIndex(of: "divorced") ?? -9) + 1, chart.keys.firstIndex(of: "hidden"), "\(chart.keys)")
+            // nothing else hides it
+            XCTAssertFalse(Echo.withKey(list(try e.client.get(e.f("families"))["families"]), "F2").keys.isEmpty)
+            XCTAssertTrue(Echo.lineWith(try e.shell("ls /families"), " F2 ").contains("F2"))
+            XCTAssertTrue(try e.shell("edit @F2@ hidden=yes").contains("no changes"))
+
+            let refused = refusal { try self.e.client.post(self.e.f("families/F2/edit"), obj("set", obj("hidden", "perhaps"))) }
+            XCTAssertEqual(422, refused.status)
+
+            _ = try e.client.post(e.f("save"), obj())
+            XCTAssertTrue(read(e.ged).contains("1 _HIDE Y"))
+            try e.edit("families/F2", obj("set", obj("hidden", "no")))
+            XCTAssertEqual(false, Echo.withKey(list(try e.person("I5")["families"]), "F2")["hidden"])
+            _ = try e.client.post(e.f("save"), obj())
+            XCTAssertFalse(read(e.ged).contains("_HIDE"))
+        }
     }
 
     // ---- other names and nicknames ----------------------------------------------

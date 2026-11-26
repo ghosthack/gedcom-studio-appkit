@@ -33,6 +33,12 @@ public struct Family: Hashable, @unchecked Sendable {
 
     public func event(_ tag: String) -> Event? { events.first { $0.tag == tag } }
 
+    /// True if the record says `1 _HIDE Y` (any case): the family is left off
+    /// its members' person pages until asked for. It still exists everywhere else.
+    public func hidden() -> Bool {
+        node.all("_HIDE").contains { $0.value.jStrip().jEqualsIgnoreCase("Y") }
+    }
+
     /// The partner of `personId` in this family, if recorded.
     public func partnerOf(_ personId: String) -> String? {
         if husband == personId { return wife }

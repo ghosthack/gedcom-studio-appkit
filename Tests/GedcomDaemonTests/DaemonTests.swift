@@ -186,6 +186,8 @@ import Testing
         XCTAssertEqual("life", birth?["group"])
         XCTAssertEqual("Birth date", birth?["label"])
         XCTAssertTrue(list(fields["family"]).contains { $0["key"] == "divorced" && $0["kind"] == "yesno" })
+        let hidden = list(fields["family"]).last
+        XCTAssertEqual(["hidden", "Hidden", "yesno"], [hidden?["key"], hidden?["label"], hidden?["kind"]])
     }
 
     @Test func theWebAppIsServedWithAStrictPolicy() throws {
