@@ -236,8 +236,38 @@ public final class DaemonClient: @unchecked Sendable {
     }
 
     /// A GET that may wait a while: the daemon holds `changes` up to a minute.
-    public func getLong(_ path: String) throws -> JsonObject {
-        try send(request(uri(path), "GET"), timeout: 90)
+    /// `cancel` stops it early (Java interrupts the waiting thread), throwing
+    /// `IOError("interrupted")`.
+    public func getLong(_ path: String, cancel: Cancel? = nil) throws -> JsonObject {
+        try send(request(uri(path), "GET"), timeout: 90, cancel: cancel)
+    }
+
+    /// Stops a call in flight from another thread.
+    public final class Cancel: @unchecked Sendable {
+        private let lock = NSLock()
+        private var task: URLSessionTask?
+        private var cancelled = false
+
+        public init() {}
+
+        public var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+
+        public func cancel() {
+            lock.lock()
+            cancelled = true
+            let t = task
+            lock.unlock()
+            t?.cancel()
+        }
+
+        /// Starts `t` unless already cancelled.
+        func attach(_ t: URLSessionTask) {
+            lock.lock()
+            task = t
+            let c = cancelled
+            lock.unlock()
+            if c { t.cancel() }
+        }
     }
 
     public func post(_ path: String, _ body: JsonObject) throws -> JsonObject {
@@ -292,10 +322,10 @@ public final class DaemonClient: @unchecked Sendable {
         return out
     }
 
-    private func send(_ request: URLRequest, timeout: TimeInterval) throws -> JsonObject {
+    private func send(_ request: URLRequest, timeout: TimeInterval, cancel: Cancel? = nil) throws -> JsonObject {
         var r = request
         r.timeoutInterval = timeout
-        let (data, res) = try perform(r)
+        let (data, res) = try perform(r, cancel: cancel)
         let status = res.statusCode
         let body: JsonObject
         do {
@@ -311,13 +341,14 @@ public final class DaemonClient: @unchecked Sendable {
     }
 
     /// One blocking request.
-    private func perform(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+    private func perform(_ request: URLRequest, cancel: Cancel? = nil) throws -> (Data, HTTPURLResponse) {
         let done = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var result: (Data?, URLResponse?, Error?) = (nil, nil, nil)
         let task = session.dataTask(with: request) { d, r, e in
             result = (d, r, e)
             done.signal()
         }
+        cancel?.attach(task)
         task.resume()
         done.wait()
         if let e = result.2 {
