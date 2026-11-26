@@ -21,7 +21,7 @@ enum PersonView {
         if !p.halfSiblings.isEmpty {
             right.add(Ui.section("Half-siblings", "users", PersonChip.grid(actions, p.halfSiblings, 1, context: p)))
         }
-        for f in p.families { right.add(family(p, f, actions)) }
+        for f in newestFirst(p.families) { right.add(family(p, f, actions)) }
         right.add(addFamilyRow(p, actions))
 
         page.add(Columns(left, right, leftShare: 0.5, gap: 16, breakpoint: 720))
@@ -230,6 +230,30 @@ enum PersonView {
             body.add(ViewKit.padded(links, top: 4, left: 8), fill: false)
         }
         return Ui.section(p.parents.count > 1 ? "Parents (\(p.parents.count) families)" : "Parents", "users", body)
+    }
+
+    /// A person's own families, most recent first (unlike the Java app, which keeps
+    /// file order). A family is dated by its marriage year, or failing that by its
+    /// eldest child's birth year. Undated families go last, latest in the file first,
+    /// since files usually list a person's families in the order they were made.
+    static func newestFirst(_ families: [Model.OwnFamily]) -> [Model.OwnFamily] {
+        let reversed = Array(families.reversed())
+        let dated = reversed.compactMap { f in familyYear(f).map { (f, $0) } }
+            .enumerated()
+            .sorted { $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset }
+            .map { $0.element.0 }
+        return dated + reversed.filter { familyYear($0) == nil }
+    }
+
+    static func familyYear(_ f: Model.OwnFamily) -> Int? {
+        if let y = f.married?.year { return y }
+        return f.children.compactMap { firstYear($0.born) }.min()
+    }
+
+    /// The first run of 3–4 digits in a short date (`1850`, `ABT 1850`, `BET 1800 AND 1810`).
+    static func firstYear(_ s: String) -> Int? {
+        guard let r = s.range(of: #"\d{3,4}"#, options: .regularExpression) else { return nil }
+        return Int(s[r])
     }
 
     private static func family(_ p: Model.Person, _ f: Model.OwnFamily, _ actions: Actions) -> NSView {

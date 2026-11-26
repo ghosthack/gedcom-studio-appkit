@@ -23,6 +23,23 @@ struct ViewLogicTests {
         XCTAssertNil(PersonView.TimelineRow.age(death, nil))
     }
 
+    @Test func testOwnFamiliesMostRecentFirst() {
+        func fam(_ key: String, married: Int? = nil, childBorn: [String] = []) -> Model.OwnFamily {
+            let m = married.map { Model.Event(tag: "MARR", label: "Married", type: "", date: "\($0)", year: $0, place: "", value: "") }
+            return Model.OwnFamily(family: key, role: "husband", partner: nil, married: m, divorced: false,
+                                   children: childBorn.map { Model.PersonSummary(key: "I" + $0, name: "", born: $0) })
+        }
+        let families = [
+            fam("F1", married: 1870),
+            fam("F2"),                                   // undated
+            fam("F3", childBorn: ["ABT 1895", "1893"]),  // dated by the eldest child
+            fam("F4", married: 1880),
+            fam("F5"),                                   // undated
+        ]
+        XCTAssertEqual(["F3", "F4", "F1", "F5", "F2"], PersonView.newestFirst(families).map(\.family))
+        XCTAssertEqual([], PersonView.newestFirst([]).map(\.family))
+    }
+
     @Test func testFilterIsAccentAndCaseBlindAndWordByWord() {
         let items = RecordViews.recordItems([
             Model.RecordSummary("S1", "sources", "Registre paroissial de Génova", 2, nil, nil),
