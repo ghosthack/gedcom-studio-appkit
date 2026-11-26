@@ -28,6 +28,22 @@ public final class DesktopApp: NSObject, NSApplicationDelegate {
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
+        // `--screenshots OUT FILE.ged`: the development tool that renders every view
+        if args.count >= 4, args[1] == "--screenshots" {
+            let out = URL(fileURLWithPath: args[2]), ged = URL(fileURLWithPath: args[3]).standardizedFileURL.path
+            app.finishLaunching()
+            Task { @MainActor in
+                do {
+                    try await Screenshots.run(out, ged)
+                    exit(0)
+                } catch {
+                    FileHandle.standardError.write(Data("screenshots: \(Api.message(error))\n".utf8))
+                    exit(1)
+                }
+            }
+            app.run()
+            exit(0)
+        }
         let delegate = DesktopApp()
         // the first argument that isn't one of AppKit's own (-NSFoo value)
         var i = 1

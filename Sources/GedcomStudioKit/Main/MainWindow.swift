@@ -48,7 +48,7 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
         api = Api(connection)
         images = Images(api)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         window.title = MainWindow.appName
         window.minSize = NSSize(width: 900, height: 560)

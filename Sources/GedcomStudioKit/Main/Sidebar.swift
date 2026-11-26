@@ -399,7 +399,7 @@ final class PersonCellView: NSTableCellView {
             avatar.centerYAnchor.constraint(equalTo: centerYAnchor),
             lines.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 10),
             lines.centerYAnchor.constraint(equalTo: centerYAnchor),
-            key.leadingAnchor.constraint(greaterThanOrEqualTo: lines.trailingAnchor, constant: 8),
+            key.leadingAnchor.constraint(equalTo: lines.trailingAnchor, constant: 8),
             key.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             key.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])

@@ -234,10 +234,13 @@ public enum Ui {
 
     /// Views side by side, from the left, vertically centred.
     static func row(_ gap: CGFloat, _ views: [NSView]) -> NSStackView {
-        let s = NSStackView(views: views)
+        let s = NSStackView()
         s.orientation = .horizontal
         s.alignment = .centerY
         s.spacing = gap
+        s.distribution = .gravityAreas
+        // from the left, even when the row is stretched wider than its views
+        s.setViews(views, in: .leading)
         s.setHuggingPriority(.defaultHigh, for: .horizontal)
         return s
     }
@@ -253,7 +256,9 @@ public enum Ui {
         } else {
             top = h
         }
-        let s = stack(10, [top, content])
+        let s = stack(10)
+        s.add(top, fill: false)
+        s.add(content)
         card.setContent(s)
         return card
     }
@@ -576,10 +581,11 @@ public final class Columns: NSView {
             bottomAnchor.constraint(greaterThanOrEqualTo: left.bottomAnchor),
             bottomAnchor.constraint(greaterThanOrEqualTo: right.bottomAnchor),
         ]
+        // as tall as the taller column (the >= above), no taller
         let fit1 = bottomAnchor.constraint(equalTo: left.bottomAnchor)
-        fit1.priority = .defaultLow
+        fit1.priority = .defaultHigh
         let fit2 = bottomAnchor.constraint(equalTo: right.bottomAnchor)
-        fit2.priority = .defaultLow
+        fit2.priority = .defaultHigh
         wideConstraints += [fit1, fit2]
         narrowConstraints = [
             left.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -632,8 +638,10 @@ public final class PageScrollView: NSScrollView {
         content.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(content)
         let pad = Ui.pagePad
-        let capped = content.widthAnchor.constraint(equalTo: doc.widthAnchor, constant: -2 * pad)
-        capped.priority = .defaultHigh
+        // as wide as the page allows, up to maxWidth: stronger than labels hugging (250),
+        // weaker than the sidebar holding its width (260), so a page never resizes it
+        let wide = content.widthAnchor.constraint(equalToConstant: maxWidth)
+        wide.priority = NSLayoutConstraint.Priority(255)
         NSLayoutConstraint.activate([
             doc.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             doc.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
@@ -642,7 +650,10 @@ public final class PageScrollView: NSScrollView {
             content.topAnchor.constraint(equalTo: doc.topAnchor, constant: top),
             content.centerXAnchor.constraint(equalTo: doc.centerXAnchor),
             content.widthAnchor.constraint(lessThanOrEqualToConstant: maxWidth),
-            capped,
+            content.widthAnchor.constraint(lessThanOrEqualTo: doc.widthAnchor, constant: -2 * pad),
+            wide,
+            // as short as its content: a short page doesn't stretch to the window
+            { let c = content.heightAnchor.constraint(equalToConstant: 0); c.priority = .fittingSizeCompression; return c }(),
             doc.bottomAnchor.constraint(greaterThanOrEqualTo: content.bottomAnchor, constant: pad + 8),
         ])
     }

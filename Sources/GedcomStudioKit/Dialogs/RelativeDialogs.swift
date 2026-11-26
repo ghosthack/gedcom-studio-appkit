@@ -335,7 +335,9 @@ enum RelativeDialogs {
                         As(code: "mother", label: "Mother"), As(code: "siblings", label: "Sibling")]
             asPopup.addItems(withTitles: choices.map { $0.label })
             asPopup.setAccessibilityLabel("Link as")
-            let asRow = Ui.row(10, [Ui.mutedLabel("Link as"), asPopup])
+            let asLabel = Ui.label("Link as")
+            asLabel.textColor = Ui.muted
+            let asRow = Ui.row(10, [asLabel, asPopup])
 
             let cancel = Ui.button("Cancel") { [weak self] in self?.dispose() }
             cancel.keyEquivalent = "\u{1b}"

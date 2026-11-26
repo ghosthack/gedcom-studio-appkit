@@ -221,7 +221,14 @@ enum Dlg {
         } else {
             cs.append(text.leadingAnchor.constraint(equalTo: row.leadingAnchor))
         }
+        // as tall as the taller of the face and the text, no taller
+        for v in [face, text].compactMap({ $0 }) {
+            let tight = row.bottomAnchor.constraint(equalTo: v.bottomAnchor)
+            tight.priority = .defaultHigh
+            cs.append(tight)
+        }
         NSLayoutConstraint.activate(cs)
+        row.setContentHuggingPriority(.required, for: .vertical)
         return row
     }
 
@@ -393,6 +400,13 @@ enum Dlg {
             south.topAnchor.constraint(equalTo: middle.bottomAnchor, constant: 14),
             south.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
         ])
+        // the middle takes what height there is; the header and buttons keep theirs
+        for v in [north, south] {
+            v.setContentHuggingPriority(.required, for: .vertical)
+            v.setContentCompressionResistancePriority(.required, for: .vertical)
+        }
+        middle.setContentHuggingPriority(.defaultLow, for: .vertical)
+        middle.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         return root
     }
 
