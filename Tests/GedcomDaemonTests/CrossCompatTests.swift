@@ -352,6 +352,35 @@ final class CrossCompatTests {
         XCTAssertEqual([], diffs, diffs.prefix(10).joined(separator: "\n"))
     }
 
+    // ---- the Swift shell on the Java daemon -------------------------------------------
+
+    @Test func theSwiftShellWorksAttachedToTheJavaDaemon() throws {
+        let p = try Pair()
+        let ids = try CrossCompatTests.open(p, "cousins.ged")
+        let sOut = OutputBuffer(), jOut = OutputBuffer()
+        // forms come back to this editor, which renames whoever is edited
+        let editor = Editor { file in
+            let text = String(decoding: FileManager.default.contents(atPath: file) ?? Data(), as: UTF8.self)
+            try Data(text.jReplaceFirst("(?m)^given:.*$", "given: Edited").utf8).write(to: URL(fileURLWithPath: file))
+            return true
+        }
+        let s = try RemoteShell.open(p.swift.client, ids.0, "I3", false, PrintStream(sOut), editor)
+        let j = try RemoteShell.open(p.java.client, ids.1, "I3", false, PrintStream(jOut), editor)
+        XCTAssertEqual(j.prompt(), s.prompt())
+        for line in ["pwd", "ls", "show", "tree", "edit", "show", "cd /nowhere", "find rossi", "save"] {
+            XCTAssertEqual(try j.execute(line), try s.execute(line), line)
+            XCTAssertEqual(jOut.drain().replacingOccurrences(of: p.javaDir.path, with: "DIR"),
+                           sOut.drain().replacingOccurrences(of: p.swiftDir.path, with: "DIR"), line)
+            XCTAssertEqual(j.prompt(), s.prompt(), line)
+        }
+        let sc = s.completer().complete("cd chi", 6), jc = j.completer().complete("cd chi", 6)
+        XCTAssertEqual(jc.start, sc.start)
+        XCTAssertEqual(jc.candidates, sc.candidates)
+        XCTAssertEqual(try j.repl(LineInput.of(["ls /families", "exit"]), false), try s.repl(LineInput.of(["ls /families", "exit"]), false))
+        XCTAssertEqual(jOut.drain(), sOut.drain())
+        XCTAssertTrue(read(p.javaDir.appendingPathComponent("cousins.ged")).contains("1 NAME Edited /Rossi/"))
+    }
+
     // ---- the Java shell on the Swift daemon -------------------------------------------
 
     @Test func theJavaShellWorksAttachedToTheSwiftDaemon() throws {
