@@ -478,6 +478,12 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
         ]
         lists.forEach(view.addItem)
         view.addItem(.separator())
+        let hideDivorced = item("Hide Divorced Families") { [weak self] in
+            Prefs.hideDivorced.toggle()
+            self?.refreshAll(forceImages: false)
+        }
+        view.addItem(hideDivorced)
+        view.addItem(.separator())
         let reload = item("Reload", "r") { [weak self] in self?.refreshAll(forceImages: true) }
         view.addItem(reload)
         let appearance = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
@@ -505,6 +511,7 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
             v3.isEnabled = person
             lists.forEach { $0.isEnabled = self.file != nil }
             reload.isEnabled = self.file != nil
+            hideDivorced.state = Prefs.hideDivorced ? .on : .off
             themeItem.title = Theme.current().isDark ? "Switch to Light" : "Switch to Dark"
             system.state = self.followSystem ? .on : .off
             light.state = !self.followSystem && Prefs.theme == .light ? .on : .off

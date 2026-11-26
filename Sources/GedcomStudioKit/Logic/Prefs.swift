@@ -44,6 +44,13 @@ public enum Prefs {
         }
     }
 
+    /// View ▸ Hide Divorced Families: person pages leave divorced families out
+    /// behind a "Show" link. A view setting of this app only; the file is untouched.
+    public static var hideDivorced: Bool {
+        get { enabled && defaults.bool(forKey: "hideDivorced") }
+        set { if enabled { defaults.set(newValue, forKey: "hideDivorced") } }
+    }
+
     public static var lastDirectory: String {
         get { enabled ? defaults.string(forKey: "lastDirectory") ?? NSHomeDirectory() : NSHomeDirectory() }
         set { if enabled { defaults.set(newValue, forKey: "lastDirectory") } }

@@ -21,7 +21,20 @@ enum PersonView {
         if !p.halfSiblings.isEmpty {
             right.add(Ui.section("Half-siblings", "users", PersonChip.grid(actions, p.halfSiblings, 1, context: p)))
         }
-        for f in newestFirst(p.families) { right.add(family(p, f, actions)) }
+        // With View ▸ Hide Divorced Families, divorced families are left out until
+        // the "Show" link under the others asks for them.
+        var hidden: [NSView] = []
+        for f in newestFirst(p.families) {
+            let v = right.add(family(p, f, actions))
+            if f.divorced && Prefs.hideDivorced { v.isHidden = true; hidden.append(v) }
+        }
+        if !hidden.isEmpty {
+            var reveal: NSView?
+            reveal = right.add(ViewKit.padded(Ui.link(hiddenLabel(hidden.count)) {
+                hidden.forEach { $0.isHidden = false }
+                reveal?.isHidden = true
+            }, left: 8))
+        }
         right.add(addFamilyRow(p, actions))
 
         page.add(Columns(left, right, leftShare: 0.5, gap: 16, breakpoint: 720))
@@ -243,6 +256,10 @@ enum PersonView {
             .sorted { $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset }
             .map { $0.element.0 }
         return dated + reversed.filter { familyYear($0) == nil }
+    }
+
+    static func hiddenLabel(_ n: Int) -> String {
+        n == 1 ? "Show 1 divorced family" : "Show \(n) divorced families"
     }
 
     static func familyYear(_ f: Model.OwnFamily) -> Int? {
