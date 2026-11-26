@@ -146,9 +146,13 @@ public final class JRegex: @unchecked Sendable {
         return out
     }
 
-    /// Rewrites `\s \S \d \D \w \W` to Java's ASCII classes.
+    /// Rewrites `\s \S \d \D \w \W` to Java's ASCII classes, and `.` to
+    /// one UTF-16 unit as Java has it (ICU's `.` takes `\r\n` whole, so a
+    /// match could not end between the two).
     static func javaClasses(_ p: String) -> String {
         let space = " \\t\\n\\x{0B}\\f\\r", digit = "0-9", word = "a-zA-Z0-9_"
+        let dotAll = p.contains("(?s")
+        let dot = dotAll ? "[\\x{0}-\\x{10FFFF}]" : "[^\\n\\r\\x{85}\\x{2028}\\x{2029}]"
         var out = ""
         let u = Array(p.unicodeScalars)
         var i = 0
@@ -174,6 +178,11 @@ public final class JRegex: @unchecked Sendable {
                     out.unicodeScalars.append(n)
                 }
                 i += 2
+                continue
+            }
+            if c == "." && inClass == 0 {
+                out += dot
+                i += 1
                 continue
             }
             if c == "[" { inClass += 1 } else if c == "]" && inClass > 0 { inClass -= 1 }
