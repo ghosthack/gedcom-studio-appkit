@@ -74,7 +74,6 @@ final class HttpServer: @unchecked Sendable {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         let params = NWParameters(tls: tls, tcp: tcp)
-        params.allowLocalEndpointReuse = true // as Java's ServerSocket (SO_REUSEADDR): a restart needn't wait out TIME_WAIT
         let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) ?? .any
         if HttpServer.isAnyAddress(bind) {
             listener = try NWListener(using: params, on: nwPort)
@@ -158,7 +157,12 @@ final class HttpServer: @unchecked Sendable {
         let open = Array(connections.values)
         connections.removeAll()
         state.unlock()
-        for c in open { c.cancel() }
+        // Reset rather than close: a closed connection would leave this end in
+        // TIME_WAIT, and Network.framework can't bind a port with one (it has
+        // no SO_REUSEADDR), so a daemon restarted on the same port would fail
+        // for half a minute. Replies are complete by now; only idle
+        // keep-alive connections and long polls are cut.
+        for c in open { c.forceCancel() }
     }
 
     // ---- connections -----------------------------------------------------------
@@ -242,6 +246,25 @@ final class HttpServer: @unchecked Sendable {
             if closed { return }
             closed = true
             c.cancel()
+        }
+
+        /// Ends a connection whose last reply said `Connection: close`: waits
+        /// for the client to close its end first, so this end doesn't sit in
+        /// TIME_WAIT holding the port (see [HttpServer.stop]); a client that
+        /// doesn't close within two seconds is reset.
+        func closeAfterClient() {
+            if closed { return }
+            queue.asyncAfter(deadline: .now() + 2) { [self] in
+                if closed { return }
+                closed = true
+                c.forceCancel()
+            }
+            func drain() {
+                c.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [self] _, _, complete, error in
+                    if complete || error != nil { close() } else if !closed { drain() }
+                }
+            }
+            drain()
         }
 
         /// Takes a whole request off the buffer and hands it on; false if
@@ -367,8 +390,10 @@ final class HttpServer: @unchecked Sendable {
             c.send(content: data, completion: .contentProcessed { [self] error in
                 queue.async { [self] in
                     then()
-                    if error != nil || !keepAlive {
+                    if error != nil {
                         close()
+                    } else if !keepAlive {
+                        closeAfterClient()
                     } else if !next() {
                         read()
                     }
