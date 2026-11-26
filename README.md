@@ -26,6 +26,13 @@ scripts/build-app.sh                 # dist/Gedcom Studio.app
 open "dist/Gedcom Studio.app"        # or: open -a "dist/Gedcom Studio.app" family.ged
 ```
 
+**Hidden families.** A family marked hidden (`edit @F2@ hidden=yes` in the shell, or
+"Hide this family on person pages" in the family editor; saved as `1 _HIDE Y`) is left
+off person pages behind a "Show 1 hidden family" link, and shown everywhere else, as in
+the Java app (see its README's
+[Hidden families](https://github.com/ghosthack/gedcom-studio#hidden-families)). Person
+pages list a person's own families most recent first, which the Java app doesn't (yet).
+
 When no daemon is running, the app starts one as `gedcom-shell daemon run --background`,
 using the `gedcom-shell` beside it in `Contents/MacOS` (or on the `PATH`).
 
