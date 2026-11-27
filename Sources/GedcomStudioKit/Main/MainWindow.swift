@@ -34,8 +34,11 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
     private(set) var pagesShown = 0
 
     // toolbar
-    private var backButton, forwardButton, homeButton, editButton, addButton, saveButton, themeButton: NSButton!
-    private var viewSwitch: NSSegmentedControl!
+    // Native toolbar items, so macOS 26+ draws them in Liquid Glass capsules; related
+    // ones share a capsule as NSToolbarItemGroups (as in microhm-appkit).
+    private var backItem, forwardItem, homeTItem, editTItem, saveTItem, themeTItem: NSToolbarItem!
+    private var relativesItem: NSMenuToolbarItem!
+    private var viewSwitch: NSToolbarItemGroup!
     private var toolbarItems: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
     // menu items whose state follows the page
@@ -48,9 +51,13 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
         api = Api(connection)
         images = Images(api)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.title = MainWindow.appName
+        // No titlebar material: the full-height sidebar runs under the glass toolbar and the
+        // pages lay out below it (the safe area), as in microhm-appkit. A material there
+        // shows as a jog at the sidebar edge and a separator that starts past the divider.
+        window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 900, height: 560)
         window.tabbingMode = .disallowed
         window.isReleasedWhenClosed = false
@@ -126,7 +133,14 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
         let main = NSViewController()
         let stage = NSView()
         pageHolder.translatesAutoresizingMaskIntoConstraints = false
-        Ui.pin(pageHolder, in: stage)
+        // below the toolbar: the window's content runs under it (full-size content view)
+        stage.addSubview(pageHolder)
+        NSLayoutConstraint.activate([
+            pageHolder.topAnchor.constraint(equalTo: stage.safeAreaLayoutGuide.topAnchor),
+            pageHolder.leadingAnchor.constraint(equalTo: stage.leadingAnchor),
+            pageHolder.trailingAnchor.constraint(equalTo: stage.trailingAnchor),
+            pageHolder.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
+        ])
         stage.addSubview(toast)
         NSLayoutConstraint.activate([
             toast.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
@@ -140,12 +154,18 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
         main.view = stage
 
         split = NSSplitViewController()
+        // before the first item: the controller's view is this split view from then on
+        let splitView = SeamlessSplitView()
+        splitView.isVertical = true
+        splitView.dividerStyle = .thin
+        split.splitView = splitView
         let side = NSSplitViewItem(sidebarWithViewController: sidebar)
         side.minimumThickness = 220
         side.maximumThickness = 520
         side.canCollapse = true
         split.addSplitViewItem(side)
         let content = NSSplitViewItem(viewController: main)
+        content.titlebarSeparatorStyle = .none
         content.minimumThickness = 480
         split.addSplitViewItem(content)
         split.splitView.autosaveName = Prefs.enabled ? "GedcomStudioSplit" : nil
@@ -181,44 +201,58 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
     private static let navItem = NSToolbarItem.Identifier("nav")
     private static let homeItem = NSToolbarItem.Identifier("home")
     private static let viewsItem = NSToolbarItem.Identifier("views")
-    private static let editItem = NSToolbarItem.Identifier("edit")
-    private static let addItem = NSToolbarItem.Identifier("relatives")
-    private static let saveItem = NSToolbarItem.Identifier("save")
-    private static let themeItem = NSToolbarItem.Identifier("theme")
+    private static let pageItem = NSToolbarItem.Identifier("page")
+    private static let fileItem = NSToolbarItem.Identifier("file")
 
-    private func toolButton(_ icon: String, _ title: String?, _ tip: String, _ action: @escaping () -> Void) -> NSButton {
-        let b = ActionButton(action)
-        b.bezelStyle = .texturedRounded
-        b.image = Icons.image(icon, 16)
-        if let title {
-            b.title = title
-            b.imagePosition = .imageLeading
-        } else {
-            b.imagePosition = .imageOnly
-        }
-        b.toolTip = tip
-        b.setAccessibilityLabel(title ?? tip)
-        return b
+    private func toolItem(_ id: String, _ icon: String, _ label: String, _ tip: String, _ action: Selector) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier(id))
+        item.image = Icons.image(icon, 16)
+        item.label = label
+        item.paletteLabel = label
+        item.toolTip = tip
+        item.target = self
+        item.action = action
+        item.isBordered = true
+        item.autovalidates = false // updateToolbar sets isEnabled
+        return item
+    }
+
+    private func group(_ id: NSToolbarItem.Identifier, _ label: String, _ items: [NSToolbarItem]) -> NSToolbarItemGroup {
+        let g = NSToolbarItemGroup(itemIdentifier: id)
+        g.label = label
+        g.paletteLabel = label
+        g.subitems = items
+        return g
     }
 
     private func buildToolbar() {
-        backButton = toolButton("back", nil, "Back (⌘[)") { [weak self] in self?.back() }
-        forwardButton = toolButton("forward", nil, "Forward (⌘])") { [weak self] in self?.forward() }
-        homeButton = toolButton("home", nil, "Home person (⇧⌘H)") { [weak self] in self?.goHome() }
-        viewSwitch = NSSegmentedControl(labels: ["Person", "Ancestors", "Descendants"], trackingMode: .selectOne,
+        backItem = toolItem("back", "back", "Back", "Back (⌘[)", #selector(toolbarBack))
+        forwardItem = toolItem("forward", "forward", "Forward", "Forward (⌘])", #selector(toolbarForward))
+        homeTItem = toolItem("homePerson", "home", "Home", "Home person (⇧⌘H)", #selector(toolbarHome))
+        viewSwitch = NSToolbarItemGroup(itemIdentifier: MainWindow.viewsItem,
+                                        images: ["user", "ancestors", "descendants"].map { Icons.image($0, 16) },
+                                        selectionMode: .selectOne,
+                                        labels: ["Person", "Ancestors", "Descendants"],
                                         target: self, action: #selector(viewSwitched))
-        viewSwitch.segmentStyle = .texturedRounded
-        for (i, icon) in ["user", "ancestors", "descendants"].enumerated() {
-            viewSwitch.setImage(Icons.image(icon, 16), forSegment: i)
-            viewSwitch.setImageScaling(.scaleNone, forSegment: i)
+        viewSwitch.label = "View"
+        viewSwitch.paletteLabel = "View"
+        for (sub, tip) in zip(viewSwitch.subitems, ["Person page (⌘1)", "Ancestors chart (⌘2)", "Descendants chart (⌘3)"]) {
+            sub.toolTip = tip
         }
-        viewSwitch.setToolTip("Person page (⌘1)", forSegment: 0)
-        viewSwitch.setToolTip("Ancestors chart (⌘2)", forSegment: 1)
-        viewSwitch.setToolTip("Descendants chart (⌘3)", forSegment: 2)
-        editButton = toolButton("edit", "Edit", "Edit (⌘E)") { [weak self] in self?.editCurrent() }
-        addButton = toolButton("userPlus", "Relatives", "Add or link a relative") { [weak self] in self?.showAddMenu() }
-        saveButton = toolButton("save", "Save", "Save (⌘S)") { [weak self] in self?.save() }
-        themeButton = toolButton("moon", nil, "Switch to the dark theme") { [weak self] in self?.toggleTheme() }
+        editTItem = toolItem("edit", "edit", "Edit", "Edit (⌘E)", #selector(toolbarEdit))
+        relativesItem = NSMenuToolbarItem(itemIdentifier: NSToolbarItem.Identifier("relatives"))
+        relativesItem.image = Icons.image("userPlus", 16)
+        relativesItem.label = "Relatives"
+        relativesItem.paletteLabel = "Relatives"
+        relativesItem.toolTip = "Add or link a relative"
+        relativesItem.autovalidates = false
+        let relativesMenu = NSMenu(title: "Relatives")
+        relativesMenu.identifier = NSUserInterfaceItemIdentifier("relatives")
+        relativesMenu.autoenablesItems = false
+        relativesMenu.delegate = self
+        relativesItem.menu = relativesMenu
+        saveTItem = toolItem("save", "save", "Save", "Save (⌘S)", #selector(toolbarSave))
+        themeTItem = toolItem("theme", "moon", "Theme", "Switch to the dark theme", #selector(toolbarTheme))
 
         let toolbar = NSToolbar(identifier: "GedcomStudioToolbar")
         toolbar.delegate = self
@@ -228,9 +262,16 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
         window!.toolbarStyle = .unified
     }
 
+    @objc private func toolbarBack() { back() }
+    @objc private func toolbarForward() { forward() }
+    @objc private func toolbarHome() { goHome() }
+    @objc private func toolbarEdit() { editCurrent() }
+    @objc private func toolbarSave() { save() }
+    @objc private func toolbarTheme() { toggleTheme() }
+
     public func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [MainWindow.navItem, MainWindow.homeItem, .sidebarTrackingSeparator, MainWindow.viewsItem, .flexibleSpace,
-         MainWindow.editItem, MainWindow.addItem, .space, MainWindow.saveItem, MainWindow.themeItem]
+        [.toggleSidebar, .sidebarTrackingSeparator, MainWindow.navItem, MainWindow.homeItem, .space, MainWindow.viewsItem,
+         .flexibleSpace, MainWindow.pageItem, MainWindow.fileItem]
     }
 
     public func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -239,25 +280,20 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
 
     public func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                         willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        let item = NSToolbarItem(itemIdentifier: id)
+        let item: NSToolbarItem
         switch id {
-        case MainWindow.navItem:
-            let nav = Ui.row(2, [backButton, forwardButton])
-            item.view = nav
-            item.label = "Back/Forward"
-        case MainWindow.homeItem: item.view = homeButton; item.label = "Home"
-        case MainWindow.viewsItem: item.view = viewSwitch; item.label = "View"
-        case MainWindow.editItem: item.view = editButton; item.label = "Edit"
-        case MainWindow.addItem: item.view = addButton; item.label = "Relatives"
-        case MainWindow.saveItem: item.view = saveButton; item.label = "Save"
-        case MainWindow.themeItem: item.view = themeButton; item.label = "Theme"
+        case MainWindow.navItem: item = group(id, "Back/Forward", [backItem, forwardItem])
+        case MainWindow.homeItem: item = homeTItem
+        case MainWindow.viewsItem: item = viewSwitch
+        case MainWindow.pageItem: item = group(id, "Edit", [editTItem, relativesItem])
+        case MainWindow.fileItem: item = group(id, "File", [saveTItem, themeTItem])
         default: return nil
         }
         toolbarItems[id] = item
         return item
     }
 
-    @objc private func viewSwitched() { switchView(viewSwitch.selectedSegment) }
+    @objc private func viewSwitched() { switchView(viewSwitch.selectedIndex) }
 
     private func toggleTheme() { setTheme(Theme.current().other) }
 
@@ -279,28 +315,29 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
 
     private func updateToolbar() {
         let hasFile = file != nil
-        backButton.isEnabled = history.canGoBack
-        forwardButton.isEnabled = history.canGoForward
-        homeButton.isEnabled = hasFile && !(file?.home.isBlank ?? true)
+        backItem.isEnabled = history.canGoBack
+        forwardItem.isEnabled = history.canGoForward
+        homeTItem.isEnabled = hasFile && !(file?.home.isBlank ?? true)
         let person = hasFile && current.personKey != nil
         viewSwitch.isEnabled = person
+        viewSwitch.subitems.forEach { $0.isEnabled = person }
         switch current {
-        case .personPage: viewSwitch.selectedSegment = 0
-        case .ancestors: viewSwitch.selectedSegment = 1
-        case .descendants: viewSwitch.selectedSegment = 2
-        default: viewSwitch.selectedSegment = -1
+        case .personPage: viewSwitch.selectedIndex = 0
+        case .ancestors: viewSwitch.selectedIndex = 1
+        case .descendants: viewSwitch.selectedIndex = 2
+        default: viewSwitch.selectedIndex = -1
         }
         let editable = person || isFamilyPage || isRecordPage
-        editButton.isEnabled = editable
-        editButton.toolTip = isFamilyPage ? "Edit this family (⌘E)" : isRecordPage ? "Edit this record (⌘E)" : "Edit this person (⌘E)"
-        addButton.isEnabled = person
-        saveButton.isEnabled = hasFile
-        saveButton.toolTip = dirtyCount == 0 ? "Nothing to save (⌘S)"
+        editTItem.isEnabled = editable
+        editTItem.toolTip = isFamilyPage ? "Edit this family (⌘E)" : isRecordPage ? "Edit this record (⌘E)" : "Edit this person (⌘E)"
+        relativesItem.isEnabled = person
+        saveTItem.isEnabled = hasFile
+        saveTItem.toolTip = dirtyCount == 0 ? "Nothing to save (⌘S)"
             : dirtyCount == 1 ? "Save 1 unsaved edit (⌘S)" : "Save \(dirtyCount) unsaved edits (⌘S)"
-        saveButton.image = MainWindow.badged(Icons.image("save", 16), dirtyCount)
+        saveTItem.image = MainWindow.badged(Icons.image("save", 16), dirtyCount)
         let dark = Theme.current().isDark
-        themeButton.image = Icons.image(dark ? "sun" : "moon", 16)
-        themeButton.toolTip = dark ? "Switch to the light theme" : "Switch to the dark theme"
+        themeTItem.image = Icons.image(dark ? "sun" : "moon", 16)
+        themeTItem.toolTip = dark ? "Switch to the light theme" : "Switch to the dark theme"
         window?.subtitle = crumbText()
         menuState.forEach { $0() }
         window?.title = file.map { $0.name + (dirtyCount > 0 ? " — edited" : "") } ?? MainWindow.appName
@@ -553,6 +590,7 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
         switch menu.identifier?.rawValue {
         case "recent": fillRecent(menu)
         case "unlink": fillUnlink(menu)
+        case "relatives": fillRelatives(menu)
         default: break
         }
     }
@@ -1164,10 +1202,10 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
         refreshAll(forceImages: false)
     }
 
-    private func showAddMenu() {
+    /// The toolbar's Relatives menu, filled each time it opens.
+    private func fillRelatives(_ menu: NSMenu) {
+        menu.removeAllItems()
         guard let key = current.personKey else { return }
-        let menu = NSMenu()
-        menu.autoenablesItems = false
         for r in RelativeDialogs.relations {
             menu.addItem(item("Add " + r.label.lowercased() + "…") { [weak self] in self?.addRelative(key, r.code) })
         }
@@ -1185,7 +1223,6 @@ public final class MainWindow: NSWindowController, NSWindowDelegate, NSToolbarDe
             unlink.submenu = sub
             menu.addItem(unlink)
         }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: addButton.bounds.height + 4), in: addButton)
     }
 
     // ---- other page actions ------------------------------------------------------------------
@@ -1310,4 +1347,12 @@ final class PageHolder: NSView {
     }
 
     var scrollY: CGFloat? { (page as? PageScrollView)?.scrollY ?? (page as? NSScrollView)?.contentView.bounds.origin.y }
+}
+
+/// The split view between the sidebar and the content, without a divider line: the
+/// sidebar's own glass surface marks the edge, as Finder's does (from microhm-appkit).
+final class SeamlessSplitView: NSSplitView {
+    override var dividerThickness: CGFloat { 0 }
+    override var dividerColor: NSColor { .clear }
+    override func drawDivider(in rect: NSRect) {}
 }

@@ -21,6 +21,16 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Gedcom Studio" "$BIN/gedcom-shell" "$APP/Contents/MacOS/"
 for b in "$BIN"/*.bundle; do [ -e "$b" ] && cp -R "$b" "$APP/Contents/Resources/"; done
 
+# Record the SDK the binaries were really built against. SwiftPM links through clang with
+# --sysroot, which doesn't read the SDK's version, so the linker stamps the deployment
+# target (14.0) as the SDK too, and AppKit then gives the app the look of a macOS 14 app
+# (no Liquid Glass). Signing below covers the rewritten binaries. (From microhm-appkit.)
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+for exe in "Gedcom Studio" gedcom-shell; do
+  f="$APP/Contents/MacOS/$exe"
+  vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace -output "$f" "$f"
+done
+
 # the icon: AppIcon's Core Graphics drawing, at every iconset size
 ICONSET="$(mktemp -d)/GedcomStudio.iconset"
 "$BIN/Gedcom Studio" --render-iconset "$ICONSET"
