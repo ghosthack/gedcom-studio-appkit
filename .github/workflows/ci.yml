@@ -1,0 +1,76 @@
+name: CI
+
+# The Swift tests and an app build on every push to main and every pull request. The Java
+# gedcom-shell jar is built from the gedcom-studio commit in Shared/upstream.commit, so the
+# golden comparison and the cross-checks against the Java daemon run too (without it they skip).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on macos-26
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the upstream commit
+        id: upstream
+        run: echo "commit=$(tr -d '[:space:]' < Shared/upstream.commit)" >> "$GITHUB_OUTPUT"
+      - name: Check out gedcom-studio at that commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ghosthack/gedcom-studio
+          ref: ${{ steps.upstream.outputs.commit }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: upstream/**/pom.xml
+      - name: Build the Java gedcom-shell jar
+        working-directory: upstream
+        run: |
+          mvn -B -q -pl core -am package -DskipTests
+          echo "GEDCOM_JAVA_JAR=$PWD/core/target/gedcom-shell.jar" >> "$GITHUB_ENV"
+          echo "GEDCOM_SHELL_JAR=$PWD/core/target/gedcom-shell.jar" >> "$GITHUB_ENV"
+      - name: Run the Swift tests
+        shell: bash
+        # one target at a time, as scripts/test.sh does: a crash then names its target
+        run: |
+          set -o pipefail
+          swift build --build-tests 2>&1 | grep -vE 'warning:|^ *\||note:' | tail -5
+          status=0
+          for t in GedcomJSONTests GedcomCoreTests GedcomShellTests GedcomDaemonTests GedcomStudioKitTests; do
+            echo "::group::$t"
+            if ! swift test --skip-build --filter "^$t\\." 2>&1 | tee -a swift-test.log | tail -40; then
+              echo "::error::$t failed"; status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $status
+      - name: Name the failing Swift tests
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "✘|: error: |' failed \(" swift-test.log || true
+      - name: Keep the Swift test log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swift-test-log
+          path: swift-test.log
+          retention-days: 14
+      - name: Build the app
+        run: scripts/build-app.sh
