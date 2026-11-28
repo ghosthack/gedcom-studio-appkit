@@ -17,8 +17,8 @@ permissions:
 
 jobs:
   test:
-    name: Test on macos-15
-    runs-on: macos-15
+    name: Test on macos-26
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,7 +47,19 @@ jobs:
           echo "GEDCOM_SHELL_JAR=$PWD/core/target/gedcom-shell.jar" >> "$GITHUB_ENV"
       - name: Run the Swift tests
         shell: bash
-        run: swift test 2>&1 | tee swift-test.log
+        # one target at a time, as scripts/test.sh does: a crash then names its target
+        run: |
+          set -o pipefail
+          swift build --build-tests 2>&1 | grep -vE 'warning:|^ *\||note:' | tail -5
+          status=0
+          for t in GedcomJSONTests GedcomCoreTests GedcomShellTests GedcomDaemonTests GedcomStudioKitTests; do
+            echo "::group::$t"
+            if ! swift test --skip-build --filter "^$t\\." 2>&1 | tee -a swift-test.log | tail -40; then
+              echo "::error::$t failed"; status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $status
       - name: Name the failing Swift tests
         if: failure()
         shell: bash
