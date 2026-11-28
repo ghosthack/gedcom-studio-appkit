@@ -41,7 +41,7 @@ keystores), use the native macOS equivalent.
   gedcom-shell …`) and the Java desktop app work against the Swift daemon, and the Swift
   app works against the Java daemon. GEDCOM files written by `save` must match Java's
   output byte for byte.
-- **Tests.** XCTest in `Tests/<Target>Tests`. Port the Java tests that pin behaviour;
+- **Tests.** Swift Testing (`@Suite`/`@Test`; the Command Line Tools here ship no XCTest) in `Tests/<Target>Tests`, with the small `XCTCompat` assert shim. Run them with `scripts/test.sh`. Port the Java tests that pin behaviour;
   GEDCOM fixtures are in `Tests/GedcomCoreTests/fixtures` (`Bundle.module`). Tests that
   start a daemon use a temp `GEDCOM_SHELL_HOME` and port 0 / a free port, never the
   real home.
