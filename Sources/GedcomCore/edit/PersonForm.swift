@@ -240,6 +240,18 @@ public enum PersonForm {
         }
     }
 
+    /// The tag the field's records have on `rec`: the baptism's may be
+    /// `CHR`; nil for the christening fields where the only `CHR` is the
+    /// baptism, and for fields with no tag.
+    static func recordedTag(_ rec: Node, _ f: Field) -> String? {
+        guard let tag = f.tagValue else { return nil }
+        switch tag {
+        case "BAPM": return baptismTag(rec)
+        case "CHR": return christeningIsBaptism(rec) ? nil : "CHR"
+        default: return tag
+        }
+    }
+
     /// Baptism is `BAPM`; a file that records christenings (`CHR`) and no
     /// baptism keeps using `CHR`.
     private static func baptismTag(_ rec: Node) -> String {
@@ -269,20 +281,41 @@ public enum PersonForm {
             #             BET 1800 AND 1810 · FROM 1914 TO 1918 · (free text)
             #             1850-06-12 and "12 june 1850" are converted for you
             #   deceased  yes or no; a death, burial or cremation implies yes
-            #   occupation, residence and the events and facts below edit the first
-            #             one recorded; any others are kept
+            #   more than one of a kind are numbered in file order: residence.2.place
+            #             is the second residence; add a line with the next number
+            #             to add another, or empty one to remove it
 
             """
         sb += addable(rec) + "\n"
-        let shownFields = values(p).entries.filter { shown(rec, $0.key) }
-        let width = max(16, shownFields.map { $0.key.key.jLength + 1 }.max() ?? 0)
-        var previous: Field? = nil
-        for (f, value) in shownFields {
-            if let previous, group(previous) != group(f) { sb += "\n" }
-            sb += ((f.key + ":").jPadRight(width) + " " + value).jStripTrailing() + "\n"
-            previous = f
+        // each kind's numbered fields follow its first one's: birth.date, birth.place, birth.2.date…
+        var lines: [(key: String, value: String, group: Int)] = []
+        for (f, value) in values(p) where shown(rec, f) {
+            lines.append((f.key, value, group(f)))
+            let lastOfKind = f.part == .VALUE || f.part == .PLACE
+            if lastOfKind { for (k, v) in numbered(rec, f) { lines.append((k, v, group(f))) } }
+        }
+        let width = max(16, lines.map { $0.key.jLength + 1 }.max() ?? 0)
+        var previous: Int? = nil
+        for l in lines {
+            if let previous, previous != l.group { sb += "\n" }
+            sb += ((l.key + ":").jPadRight(width) + " " + l.value).jStripTrailing() + "\n"
+            previous = l.group
         }
         return sb
+    }
+
+    /// The numbered fields of the second and later records of `place`'s
+    /// kind, date and place together (`residence.2.date`, `residence.2.place`).
+    private static func numbered(_ rec: Node, _ last: Field) -> LinkedMap<String, String> {
+        if last.part == .VALUE { return Numbered.values(rec, last) }
+        let dates = Numbered.values(rec, Field.of(last.tagValue!, .DATE)).entries
+        let places = Numbered.values(rec, last).entries
+        var out = LinkedMap<String, String>()
+        for (d, pl) in zip(dates, places) {
+            _ = out.put(d.key, d.value)
+            _ = out.put(pl.key, pl.value)
+        }
+        return out
     }
 
     /// The rarer fields appear only when the record has them.
@@ -533,8 +566,11 @@ public enum PersonForm {
     /// events after the baptism, burial, cremation and probate after the
     /// death, attributes before the trailing tags, other events before the
     /// death.
+    /// Another `tag` where there is one already goes after the last of them,
+    /// so the records of a kind stay in order.
     @discardableResult
     static func create(_ rec: Node, _ tag: String, _ value: String) -> Node {
+        if rec.first(tag) != nil { return rec.insertAfter([tag], tag, value) }
         switch tag {
         case "CHR", "ADOP": return rec.insertAfter(["NAME", "SEX", "BIRT", "BAPM", "CHR"], tag, value)
         case "BURI": return afterOrTrailing(rec, ["DEAT"], tag, value)

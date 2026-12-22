@@ -7,7 +7,7 @@ public enum Records {
     /// Parses an edited form. Fields left out of the text are unchanged.
     ///
     /// Throws [IllegalArgumentException] on unknown or repeated fields.
-    static func parseForm<F: Hashable>(_ text: String, _ field: (String) -> F?, _ key: (F) -> String) throws -> LinkedMap<F, String> {
+    public static func parseForm<F: Hashable>(_ text: String, _ field: (String) -> F?, _ key: (F) -> String) throws -> LinkedMap<F, String> {
         var out = LinkedMap<F, String>()
         var lineNo = 0
         for line in text.jSplit("\r?\n") {
