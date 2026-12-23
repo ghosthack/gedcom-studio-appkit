@@ -252,6 +252,26 @@ public enum PersonForm {
         }
     }
 
+    /// The person form's fields as [Numbered] sees them.
+    public static let NUMBERED = Numbered.Fields<Field>(
+        parse: Field.parse,
+        all: Field.allCases,
+        key: { $0.key },
+        noun: { $0.noun() },
+        part: { f in
+            switch f.part {
+            case .DATE: return "date"
+            case .PLACE: return "place"
+            case .VALUE: return "value"
+            case .OTHER: return nil
+            }
+        },
+        tag: recordedTag,
+        untagged: { _, f, key, n in
+            key + ": this record's christening (CHR) is its baptism; use baptism." + String(n)
+                + (f.part == .PLACE ? ".place" : ".date")
+        })
+
     /// Baptism is `BAPM`; a file that records christenings (`CHR`) and no
     /// baptism keeps using `CHR`.
     private static func baptismTag(_ rec: Node) -> String {
@@ -291,8 +311,7 @@ public enum PersonForm {
         var lines: [(key: String, value: String, group: Int)] = []
         for (f, value) in values(p) where shown(rec, f) {
             lines.append((f.key, value, group(f)))
-            let lastOfKind = f.part == .VALUE || f.part == .PLACE
-            if lastOfKind { for (k, v) in numbered(rec, f) { lines.append((k, v, group(f))) } }
+            for (k, v) in Numbered.after(NUMBERED, rec, f) { lines.append((k, v, group(f))) }
         }
         let width = max(16, lines.map { $0.key.jLength + 1 }.max() ?? 0)
         var previous: Int? = nil
@@ -304,19 +323,6 @@ public enum PersonForm {
         return sb
     }
 
-    /// The numbered fields of the second and later records of `place`'s
-    /// kind, date and place together (`residence.2.date`, `residence.2.place`).
-    private static func numbered(_ rec: Node, _ last: Field) -> LinkedMap<String, String> {
-        if last.part == .VALUE { return Numbered.values(rec, last) }
-        let dates = Numbered.values(rec, Field.of(last.tagValue!, .DATE)).entries
-        let places = Numbered.values(rec, last).entries
-        var out = LinkedMap<String, String>()
-        for (d, pl) in zip(dates, places) {
-            _ = out.put(d.key, d.value)
-            _ = out.put(pl.key, pl.value)
-        }
-        return out
-    }
 
     /// The rarer fields appear only when the record has them.
     private static func shown(_ rec: Node, _ f: Field) -> Bool {

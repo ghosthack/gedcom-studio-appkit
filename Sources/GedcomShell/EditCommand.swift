@@ -4,7 +4,7 @@ import GedcomCore
 final class EditCommand: Command {
     func name() -> String { "edit" }
     func takesPaths() -> Bool { true }
-    func summary() -> String { "change a person's name, sex, events and facts, or a family's marriage and divorce" }
+    func summary() -> String { "change a person's name, sex, events and facts, or a family's events" }
 
     func usage() -> String {
         """
@@ -28,6 +28,7 @@ final class EditCommand: Command {
           edit surname=Rossi given="Maria Luisa"
           edit families/F4 married="12 jun 1870" marriage.place=Roma
           edit @F2@ divorced=yes hidden=yes
+          edit @F2@ engaged=1869 banns.place=Roma marriage.2.date=1900
 
         Changes are held in memory (the prompt shows *) until you run `save`.
         To change who belongs to a family, see `help link` and `help unlink`.
@@ -47,11 +48,23 @@ final class EditCommand: Command {
         the second occupation. The next number adds one (residence.3.place=Lyon
         when there are two); emptying a fact, or an event's date and place,
         removes it.
-        Family fields: \(FamilyForm.Field.allCases.map { $0.key }.joined(separator: ", "))
+        Family fields: \(FamilyForm.Field.allCases.filter { !$0.isExtra() }.map { $0.key }.joined(separator: ", "))
           aliases: married, wedding, marriageplace, divorce, divorceplace, hide
+        More family events, each as NAME.date and NAME.place (engagement.date=1869):
+        \(Style.wrap(EditCommand.familyEvents(), "  ", 76))
+          aliases: an event's verb or GEDCOM tag (engaged, annulled, marb),
+          license, divorce.filed; the form shows these once recorded,
+          and numbers them as for a person (marriage.2.date)
         Dates: \(GedDate.EXAMPLES)
 
         """
+    }
+
+    /// The rarer family events' names, once each.
+    private static func familyEvents() -> [String] {
+        var out: [String] = []
+        for f in FamilyForm.Field.allCases where f.isExtra() && !out.contains(f.noun()) { out.append(f.noun()) }
+        return out
     }
 
     /// Person field keys, or with `nouns` each event's name once.
@@ -81,8 +94,8 @@ final class EditCommand: Command {
         let loc = try ctx.nav.resolve(path).location
         let target: Editable
         switch loc {
-        case .personDir(let p): target = PersonEdit(p, ctx)
-        case .familyDir(let f): target = FamilyEdit(f, ctx)
+        case .personDir(let p): target = try PersonEdit(p, ctx)
+        case .familyDir(let f): target = try FamilyEdit(f, ctx)
         default:
             throw CommandException("only people and families can be edited; " + ctx.fs().describe(loc) + " is neither")
         }
@@ -129,23 +142,86 @@ final class EditCommand: Command {
         }
     }
 
-    final class PersonEdit: Editable {
-        private let id: String
-        private let keyText: String
-        private let ctx: Context
-        private var seen: LinkedMap<PersonForm.Field, String>
-        private var seenNumbered: LinkedMap<String, String>
-        private var changes: [PersonForm.Change] = []
+    /// A person or family edited through its form, plain fields and numbered
+    /// ones (see [Numbered]) together. `F` is the form's field type, `C` its
+    /// change type. Java's `FormEdit`.
+    class FormEdit<F: Hashable, C>: Editable {
+        let ctx: Context
+        private let fields: Numbered.Fields<F>
+        private var seen = LinkedMap<F, String>()
+        private var seenNumbered = LinkedMap<String, String>()
+        private var changes: [C] = []
         /// The numbered fields' changes (`residence.2.place`) and their writer, from the last diff.
         private var more = Numbered.Result.NONE
+
+        init(_ ctx: Context, _ fields: Numbered.Fields<F>) {
+            self.ctx = ctx
+            self.fields = fields
+        }
+
+        func node() throws -> Node { fatalError() }
+        func values() throws -> LinkedMap<F, String> { fatalError() }
+        func diffFields(_ requested: LinkedMap<F, String>) throws -> [C] { fatalError() }
+        /// As [diffFields(_:)], against what the form showed.
+        func diffFields(_ seen: LinkedMap<F, String>, _ requested: LinkedMap<F, String>) throws -> [C] { fatalError() }
+        func field(_ c: C) -> F { fatalError() }
+        func before(_ c: C) -> String { fatalError() }
+        func after(_ c: C) -> String { fatalError() }
+        func events(_ ops: [RecordEdits.Op]) throws -> RecordEdits.Plan { fatalError() }
+        /// Applies the plain fields' changes, then `plan`; returns the heading.
+        func apply(_ changes: [C], _ plan: RecordEdits.Plan) throws -> String { fatalError() }
+        /// The message for a field this form doesn't have.
+        func unknown(_ key: String) throws -> String { fatalError() }
+
+        override func reseen() throws {
+            seen = try values()
+            seenNumbered = Numbered.values(fields, try node())
+        }
+
+        override func diff(_ byKey: LinkedMap<String, String>) throws -> Int {
+            let fields = self.fields
+            let parsed = try Editable.fields(byKey, { Numbered.anyField(fields, $0) }, unknown)
+            return try changes(try diffFields(Numbered.plain(parsed)), LinkedMap(), parsed)
+        }
+
+        override func diffForm(_ text: String) throws -> Int {
+            let fields = self.fields
+            let parsed = try Records.parseForm(text, { Numbered.anyField(fields, $0) }, { Numbered.keyOf(fields, $0) })
+            return try changes(try diffFields(seen, Numbered.plain(parsed)), seenNumbered, parsed)
+        }
+
+        private func changes(_ plain: [C], _ seenNumbered: LinkedMap<String, String>,
+                             _ parsed: LinkedMap<Numbered.AnyField<F>, String>) throws -> Int {
+            var after = LinkedMap<F, String>()
+            for c in plain { _ = after.put(field(c), self.after(c)) }
+            more = try Numbered.diff(try node(), fields, ctx.g().isGedcom7(), seenNumbered, Numbered.numbered(parsed),
+                                     after, events)
+            changes = plain
+            return changes.count + more.changes.count
+        }
+
+        override func rows() -> [Row] {
+            changes.map { Row(field: fields.key(field($0)), before: before($0), after: after($0)) }
+                + more.changes.map { Row(field: $0.key, before: $0.before, after: $0.after) }
+        }
+
+        override func apply() throws -> String {
+            let plan = more.plan
+            more = Numbered.Result.NONE
+            return try apply(changes, plan)
+        }
+    }
+
+    final class PersonEdit: FormEdit<PersonForm.Field, PersonForm.Change> {
+        private let id: String
+        private let keyText: String
         private var noteList: [String] = []
 
-        init(_ p: Person, _ ctx: Context) {
+        init(_ p: Person, _ ctx: Context) throws {
             id = p.id
             keyText = p.key()
-            self.ctx = ctx
-            seen = PersonForm.values(p)
-            seenNumbered = Numbered.values(p)
+            super.init(ctx, PersonForm.NUMBERED)
+            try reseen()
         }
 
         /// The person as they are now; another front end may have changed
@@ -157,35 +233,25 @@ final class EditCommand: Command {
 
         override func key() -> String { keyText }
         override func render(_ error: String?) throws -> String { PersonForm.render(try p(), error) }
-        override func reseen() throws {
-            let p = try self.p()
-            seen = PersonForm.values(p)
-            seenNumbered = Numbered.values(p)
+        override func node() throws -> Node { try p().node }
+        override func values() throws -> LinkedMap<PersonForm.Field, String> { PersonForm.values(try p()) }
+        override func diffFields(_ requested: LinkedMap<PersonForm.Field, String>) throws -> [PersonForm.Change] {
+            try PersonForm.diff(try p(), requested, ctx.g().isGedcom7())
         }
-
-        override func diff(_ byKey: LinkedMap<String, String>) throws -> Int {
-            let p = try self.p()
-            let parsed = try Editable.fields(byKey, Numbered.anyField, unknown)
-            changes = try PersonForm.diff(p, Self.plain(parsed), ctx.g().isGedcom7())
-            more = try Numbered.diff(ctx.g(), p, LinkedMap(), Self.numbered(parsed), changes)
-            return changes.count + more.changes.count
+        override func diffFields(_ seen: LinkedMap<PersonForm.Field, String>,
+                                 _ requested: LinkedMap<PersonForm.Field, String>) throws -> [PersonForm.Change] {
+            try PersonForm.diff(try p(), seen, requested, ctx.g().isGedcom7())
         }
-
-        private static func plain(_ parsed: LinkedMap<Numbered.AnyField, String>) -> LinkedMap<PersonForm.Field, String> {
-            var out = LinkedMap<PersonForm.Field, String>()
-            for (f, v) in parsed { if case .plain(let pf) = f { _ = out.put(pf, v) } }
-            return out
-        }
-
-        private static func numbered(_ parsed: LinkedMap<Numbered.AnyField, String>) -> LinkedMap<Numbered.Key, String> {
-            var out = LinkedMap<Numbered.Key, String>()
-            for (f, v) in parsed { if case .numbered(let k) = f { _ = out.put(k, v) } }
-            return out
+        override func field(_ c: PersonForm.Change) -> PersonForm.Field { c.field }
+        override func before(_ c: PersonForm.Change) -> String { c.before }
+        override func after(_ c: PersonForm.Change) -> String { c.after }
+        override func events(_ ops: [RecordEdits.Op]) throws -> RecordEdits.Plan {
+            try RecordEdits.personEvents(ctx.g(), try p(), ops)
         }
 
         /// Points family fields at the family they belong to.
-        private func unknown(_ key: String) throws -> String {
-            if FamilyForm.Field.parse(key) == nil { return "unknown field '" + key + "' (see: help edit)" }
+        override func unknown(_ key: String) throws -> String {
+            if Numbered.anyField(FamilyForm.NUMBERED, key) == nil { return "unknown field '" + key + "' (see: help edit)" }
             let p = try self.p()
             let families = ctx.g().familiesAsSpouse(p)
             let where_ = families.count == 1 ? "edit families/" + families[0].key() + " " + key + "=…"
@@ -194,25 +260,11 @@ final class EditCommand: Command {
             return key + " is a family field: " + where_
         }
 
-        override func diffForm(_ text: String) throws -> Int {
-            let p = try self.p()
-            let parsed = try Records.parseForm(text, Numbered.anyField, Numbered.keyOf)
-            changes = try PersonForm.diff(p, seen, Self.plain(parsed), ctx.g().isGedcom7())
-            more = try Numbered.diff(ctx.g(), p, seenNumbered, Self.numbered(parsed), changes)
-            return changes.count + more.changes.count
-        }
-
-        override func rows() -> [Row] {
-            changes.map { Row(field: $0.field.key, before: $0.before, after: $0.after) }
-                + more.changes.map { Row(field: $0.key, before: $0.before, after: $0.after) }
-        }
-
-        override func apply() throws -> String {
+        override func apply(_ changes: [PersonForm.Change], _ plan: RecordEdits.Plan) throws -> String {
             var fresh = try p()
             // the plain fields first: a first residence they add comes before a residence.2
             if !changes.isEmpty { fresh = PersonForm.apply(ctx.g(), fresh, changes) }
-            if !more.plan.isEmpty() { fresh = RecordEdits.apply(ctx.g(), fresh, [more.plan]) }
-            more = Numbered.Result.NONE
+            if !plan.isEmpty() { fresh = RecordEdits.apply(ctx.g(), fresh, [plan]) }
             let s = ctx.style
             noteList.removeAll()
             if changes.contains(where: { $0.field == .SEX }) {
@@ -232,18 +284,15 @@ final class EditCommand: Command {
         override func notes() -> [String] { noteList }
     }
 
-    final class FamilyEdit: Editable {
+    final class FamilyEdit: FormEdit<FamilyForm.Field, FamilyForm.Change> {
         private let id: String
         private let keyText: String
-        private let ctx: Context
-        private var seen: LinkedMap<FamilyForm.Field, String>
-        private var changes: [FamilyForm.Change] = []
 
-        init(_ f: Family, _ ctx: Context) {
+        init(_ f: Family, _ ctx: Context) throws {
             id = f.id
             keyText = f.key()
-            self.ctx = ctx
-            seen = FamilyForm.values(f)
+            super.init(ctx, FamilyForm.NUMBERED)
+            try reseen()
         }
 
         private func f() throws -> Family {
@@ -253,27 +302,33 @@ final class EditCommand: Command {
 
         override func key() -> String { keyText }
         override func render(_ error: String?) throws -> String { FamilyForm.render(ctx.g(), try f(), error) }
-        override func reseen() throws { seen = FamilyForm.values(try f()) }
-
-        override func diff(_ byKey: LinkedMap<String, String>) throws -> Int {
-            let f = try self.f()
-            changes = try FamilyForm.diff(f, try Editable.fields(byKey, FamilyForm.Field.parse) { key in
-                PersonForm.Field.parse(key) != nil
-                    ? key + " is a person field: edit husband, wife or a child (e.g. edit husband " + key + "=…)"
-                    : "unknown field '" + key + "' (see: help edit)"
-            }, ctx.g().isGedcom7())
-            return changes.count
+        override func node() throws -> Node { try f().node }
+        override func values() throws -> LinkedMap<FamilyForm.Field, String> { FamilyForm.values(try f()) }
+        override func diffFields(_ requested: LinkedMap<FamilyForm.Field, String>) throws -> [FamilyForm.Change] {
+            try FamilyForm.diff(try f(), requested, ctx.g().isGedcom7())
+        }
+        override func diffFields(_ seen: LinkedMap<FamilyForm.Field, String>,
+                                 _ requested: LinkedMap<FamilyForm.Field, String>) throws -> [FamilyForm.Change] {
+            try FamilyForm.diff(try f(), seen, requested, ctx.g().isGedcom7())
+        }
+        override func field(_ c: FamilyForm.Change) -> FamilyForm.Field { c.field }
+        override func before(_ c: FamilyForm.Change) -> String { c.before }
+        override func after(_ c: FamilyForm.Change) -> String { c.after }
+        override func events(_ ops: [RecordEdits.Op]) throws -> RecordEdits.Plan {
+            try RecordEdits.familyEvents(ctx.g(), try f(), ops)
         }
 
-        override func diffForm(_ text: String) throws -> Int {
-            changes = try FamilyForm.diffForm(try f(), seen, text, ctx.g().isGedcom7())
-            return changes.count
+        override func unknown(_ key: String) throws -> String {
+            Numbered.anyField(PersonForm.NUMBERED, key) != nil
+                ? key + " is a person field: edit husband, wife or a child (e.g. edit husband " + key + "=…)"
+                : "unknown field '" + key + "' (see: help edit)"
         }
 
-        override func rows() -> [Row] { changes.map { Row(field: $0.field.key, before: $0.before, after: $0.after) } }
-
-        override func apply() throws -> String {
-            let fresh = FamilyForm.apply(ctx.g(), try f(), changes)
+        override func apply(_ changes: [FamilyForm.Change], _ plan: RecordEdits.Plan) throws -> String {
+            var fresh = try f()
+            // the plain fields first: a first marriage they add comes before a marriage.2
+            if !changes.isEmpty { fresh = FamilyForm.apply(ctx.g(), fresh, changes) }
+            if !plan.isEmpty() { fresh = RecordEdits.apply(ctx.g(), fresh, [plan]) }
             let s = ctx.style
             return s.bold(ctx.fs().familyTitle(fresh)) + "  " + s.dim(fresh.key())
         }

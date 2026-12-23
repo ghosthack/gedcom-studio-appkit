@@ -16,7 +16,7 @@ import Testing
     }
 
     private static func order(_ events: [Event]) -> [String] {
-        Views.chronological(events).map { e in
+        Event.chronological(events).map { e in
             e.type.isEmpty ? e.tag + ":" + e.date.description : e.tag + ":" + e.type + ":" + e.date.description
         }
     }

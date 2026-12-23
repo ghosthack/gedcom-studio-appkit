@@ -56,6 +56,48 @@ public struct Event: Equatable, @unchecked Sendable {
 
     public func isEmpty() -> Bool { date.isEmpty() && place.isEmpty && detail.isEmpty && type.isEmpty }
 
+    /// Events in date order, as `show`, the web app and the desktop app list
+    /// them. Files list them in any order (often grouped by kind: all
+    /// residences, then the rest).
+    ///
+    /// - A less precise date ties with a more precise one it could be: `1979`
+    ///   keeps its place in the file next to `14 MAR 1979`.
+    /// - An undated event stays after the event before it in the file; an
+    ///   undated birth stays first.
+    ///
+    /// Each dated event carries the undated ones after it; the runs are then
+    /// insertion-sorted, which is stable and needs no total order.
+    public static func chronological(_ events: [Event]) -> [Event] {
+        var runs: [[Event]] = []
+        for e in events {
+            let dated = e.date.hasYear()
+            if runs.isEmpty || dated || e.tag == "BIRT" { runs.append([]) }
+            runs[runs.count - 1].append(e)
+        }
+        var sorted: [[Event]] = []
+        for run in runs {
+            var at = sorted.count
+            let d = run[0].date
+            if !d.hasYear() && run[0].tag == "BIRT" {
+                at = 0
+            } else if d.hasYear() {
+                while at > 0 && after(sorted[at - 1][0].date, d) { at -= 1 }
+            }
+            sorted.insert(run, at: at)
+        }
+        return sorted.flatMap { $0 }
+    }
+
+    /// Whether `a` is surely later than `b`; an undated `a` (a leading run) never is.
+    private static func after(_ a: GedDate, _ b: GedDate) -> Bool {
+        if !a.hasYear() { return false }
+        if a.astronomicalYear() != b.astronomicalYear() { return a.astronomicalYear() > b.astronomicalYear() }
+        if a.month == 0 || b.month == 0 || a.month == b.month {
+            return a.month != 0 && a.month == b.month && a.day != 0 && b.day != 0 && a.day > b.day
+        }
+        return a.month > b.month
+    }
+
     public static func == (a: Event, b: Event) -> Bool {
         a.tag == b.tag && a.type.jEquals(b.type) && a.date == b.date && a.place.jEquals(b.place)
             && a.detail.jEquals(b.detail) && a.node === b.node

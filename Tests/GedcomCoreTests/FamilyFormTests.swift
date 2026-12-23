@@ -49,7 +49,7 @@ import Testing
         XCTAssertEqual("yes", hidden(g, "F3"), "any case")
         XCTAssertEqual("no", hidden(g, "F4"))
         XCTAssertEqual(["marriage.date", "marriage.place", "divorce.date", "divorce.place", "divorced", "hidden"],
-                       FamilyForm.values(g.family("F1")!).map { $0.0.key })
+                       FamilyForm.values(g.family("F1")!).filter { !$0.0.isExtra() }.map { $0.0.key })
     }
 
     @Test func testParseAcceptsAliases() {

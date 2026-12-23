@@ -15,7 +15,7 @@ final class ShowCommand: Command {
         """
         show [-r] [PATH...]
 
-        Shows every recorded fact, the families the person belongs to, notes
+        Shows every recorded fact in date order, the families the person belongs to, notes
         and change date. With no PATH, shows the current location; at the
         root, summarises the file (encoding, counts, date range, warnings).
 
@@ -59,7 +59,7 @@ final class ShowCommand: Command {
         let sex: String
         switch p.sex { case .MALE: sex = "male"; case .FEMALE: sex = "female"; default: sex = "unknown" }
         ShowCommand.field(&out, "Sex", sex, s)
-        for e in p.events { ShowCommand.event(&out, e, s, ctx) }
+        for e in Event.chronological(p.events) { ShowCommand.event(&out, e, s, ctx) }
         if let a = ShowCommand.age(p) { ShowCommand.field(&out, "Age", a, s) }
         ShowCommand.externalIds(&out, p.node, s)
 
@@ -83,7 +83,7 @@ final class ShowCommand: Command {
             } else {
                 ShowCommand.line(&out, "spouse", s.dim("(unknown)"), s)
             }
-            for e in f.events { ShowCommand.event(&out, e, s, ctx) }
+            for e in Event.chronological(f.events) { ShowCommand.event(&out, e, s, ctx) }
             for x in f.children.compactMap({ g.person($0) }) {
                 ShowCommand.relative(&out, ShowCommand.sexWord(x, "daughter", "son", "child"), x, s)
             }
@@ -100,7 +100,7 @@ final class ShowCommand: Command {
         ShowCommand.title(&out, ctx.fs().familyTitle(f), f.key(), s)
         if let x = f.husband.flatMap({ g.person($0) }) { ShowCommand.relative(&out, "husband", x, s) }
         if let x = f.wife.flatMap({ g.person($0) }) { ShowCommand.relative(&out, "wife", x, s) }
-        for e in f.events { ShowCommand.event(&out, e, s, ctx) }
+        for e in Event.chronological(f.events) { ShowCommand.event(&out, e, s, ctx) }
         ShowCommand.externalIds(&out, f.node, s)
         if !f.children.isEmpty {
             out += "\n" + s.heading("Children") + "\n"
