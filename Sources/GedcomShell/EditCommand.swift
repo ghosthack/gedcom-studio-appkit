@@ -25,6 +25,7 @@ final class EditCommand: Command {
           edit census.date=1881 census.place=London religion=Methodist
           edit emigrated=1890 cremated=1950
           edit residence.2.place=Paris occupation.2=Teacher
+          edit event.type="First communion" event.date=1862 fact.type="Eye colour" fact=Blue
           edit surname=Rossi given="Maria Luisa"
           edit families/F4 married="12 jun 1870" marriage.place=Roma
           edit @F2@ divorced=yes hidden=yes
@@ -38,9 +39,9 @@ final class EditCommand: Command {
           aliases: first, last, gender, born, birthplace, died, deathplace, dead,
           baptism, christened, baptismplace, buried, burialplace, job, residence
         More events, each as NAME.date and NAME.place (census.date=1881):
-        \(Style.wrap(EditCommand.personFields({ $0.isExtra() && !$0.isAttribute() }, true), "  ", 76))
+        \(Style.wrap(EditCommand.personFields({ $0.isExtra() && !$0.isAttribute() && !EditCommand.typed($0.tag()) }, true), "  ", 76))
         More facts, with a value (religion=Catholic):
-        \(Style.wrap(EditCommand.personFields({ $0.isExtra() && $0.isAttribute() }, true), "  ", 76))
+        \(Style.wrap(EditCommand.personFields({ $0.isExtra() && $0.isAttribute() && !EditCommand.typed($0.tag()) }, true), "  ", 76))
           aliases: an event's verb or GEDCOM tag (emigrated, cremated, cens),
           NAMEplace (emigratedplace); the form shows these once recorded
         More than one of a kind are numbered in file order: residence.date
@@ -48,6 +49,10 @@ final class EditCommand: Command {
         the second occupation. The next number adds one (residence.3.place=Lyon
         when there are two); emptying a fact, or an event's date and place,
         removes it.
+        Any other event or fact names itself in a type: event.type, event.date
+        and event.place ("First communion"); fact.type and fact, its value
+        ("Eye colour", Blue). They are numbered too (event.2.type), for a
+        family as for a person; emptying all of one's fields removes it.
         Family fields: \(FamilyForm.Field.allCases.filter { !$0.isExtra() }.map { $0.key }.joined(separator: ", "))
           aliases: married, wedding, marriageplace, divorce, divorceplace, hide
         More family events, each as NAME.date and NAME.place (engagement.date=1869):
@@ -63,8 +68,13 @@ final class EditCommand: Command {
     /// The rarer family events' names, once each.
     private static func familyEvents() -> [String] {
         var out: [String] = []
-        for f in FamilyForm.Field.allCases where f.isExtra() && !out.contains(f.noun()) { out.append(f.noun()) }
+        for f in FamilyForm.Field.allCases where f.isExtra() && !typed(f.tag()) && !out.contains(f.noun()) { out.append(f.noun()) }
         return out
+    }
+
+    /// The generic event and fact, which the help explains apart.
+    private static func typed(_ tag: String?) -> Bool {
+        tag == "EVEN" || tag == "FACT"
     }
 
     /// Person field keys, or with `nouns` each event's name once.

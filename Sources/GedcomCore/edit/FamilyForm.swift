@@ -18,6 +18,9 @@ public enum FamilyForm {
         case ANNULMENT_DATE, ANNULMENT_PLACE
         case CENSUS_DATE, CENSUS_PLACE
         case RESIDENCE_DATE, RESIDENCE_PLACE
+        /// Any other event or fact, which names itself in a `TYPE` ([Typed]).
+        case EVENT_TYPE, EVENT_DATE, EVENT_PLACE
+        case FACT_TYPE, FACT
         case HIDDEN
 
         private struct Info {
@@ -58,6 +61,11 @@ public enum FamilyForm {
             case .CENSUS_PLACE: Info("census.place", "CENS", true)
             case .RESIDENCE_DATE: Info("residence.date", "RESI", true)
             case .RESIDENCE_PLACE: Info("residence.place", "RESI", true)
+            case .EVENT_TYPE: Info("event.type", "EVEN", true)
+            case .EVENT_DATE: Info("event.date", "EVEN", true, "even")
+            case .EVENT_PLACE: Info("event.place", "EVEN", true)
+            case .FACT_TYPE: Info("fact.type", "FACT", true)
+            case .FACT: Info("fact", "FACT", true)
             case .HIDDEN: Info("hidden")
             }
         }
@@ -75,6 +83,13 @@ public enum FamilyForm {
         func isDate() -> Bool { info.tag != nil && key.jEndsWith(".date") }
 
         func isPlace() -> Bool { info.tag != nil && key.jEndsWith(".place") }
+
+        /// `type`, `date`, `place` or `value` (a fact's); nil for `divorced` and `hidden`.
+        func part() -> String? {
+            if info.tag == nil { return nil }
+            if key.jEndsWith(".type") { return "type" }
+            return isDate() ? "date" : isPlace() ? "place" : "value"
+        }
 
         /// The event the field belongs to: `engagement` for `engagement.date`.
         public func noun() -> String {
@@ -139,7 +154,7 @@ public enum FamilyForm {
             switch field {
             case .DIVORCED: v[field] = n.first("DIV") != nil ? "yes" : "no"
             case .HIDDEN: v[field] = f.hidden() ? "yes" : "no"
-            default: v[field] = n.first(field.tagValue!)?.text(field.isDate() ? "DATE" : "PLAC") ?? ""
+            default: v[field] = n.first(field.tagValue!).map { Numbered.part($0, field.part()!) } ?? ""
             }
         }
         return v
@@ -151,7 +166,7 @@ public enum FamilyForm {
         all: Field.allCases,
         key: { $0.key },
         noun: { $0.noun() },
-        part: { $0.isDate() ? "date" : $0.isPlace() ? "place" : nil },
+        part: { $0.part() },
         tag: { _, f in f.tagValue })
 
     // ---- the text form ----------------------------------------------------
@@ -202,10 +217,15 @@ public enum FamilyForm {
     /// which can be added as new lines.
     private static func addable(_ rec: Node) -> String {
         var events: [String] = []
-        for f in Field.allCases where f.extra && f.isDate() && rec.first(f.tagValue!) == nil { events.append(f.noun()) }
-        if events.isEmpty { return "" }
-        return "#   to add an event, add NAME.date: and NAME.place: lines for any of\n"
-            + Style.wrap(events, "#             ", 79) + "\n"
+        for f in Field.allCases where f.extra && f.isDate() && !Typed.`is`(f.tagValue) && rec.first(f.tagValue!) == nil {
+            events.append(f.noun())
+        }
+        var sb = ""
+        if !events.isEmpty {
+            sb += "#   to add an event, add NAME.date: and NAME.place: lines for any of\n"
+                + Style.wrap(events, "#             ", 79) + "\n"
+        }
+        return sb + Typed.addable(rec)
     }
 
     /// Before the marriage, the marriage, its end, and where the family lived.
@@ -213,7 +233,8 @@ public enum FamilyForm {
         switch f {
         case .FILING_DATE, .FILING_PLACE, .DIVORCE_DATE, .DIVORCE_PLACE, .DIVORCED, .ANNULMENT_DATE, .ANNULMENT_PLACE,
              .HIDDEN: return 1
-        case .CENSUS_DATE, .CENSUS_PLACE, .RESIDENCE_DATE, .RESIDENCE_PLACE: return 2
+        case .CENSUS_DATE, .CENSUS_PLACE, .RESIDENCE_DATE, .RESIDENCE_PLACE, .EVENT_TYPE, .EVENT_DATE, .EVENT_PLACE,
+             .FACT_TYPE, .FACT: return 2
         default: return 0
         }
     }
@@ -271,6 +292,13 @@ public enum FamilyForm {
                 throw IllegalArgumentException("can't remove the divorce: its record has sources or notes; edit the file directly")
             }
         }
+        for tag in ["EVEN", "FACT"] {
+            var parts = LinkedMap<String, String>()
+            for field in Field.allCases where field.tagValue == tag && requested.containsKey(field) {
+                parts[field.part()!] = wanted[field]!
+            }
+            if !parts.isEmpty { try Typed.check(f.node, tag, tag == "EVEN" ? "event" : "fact", parts) }
+        }
         var changes: [Change] = []
         for field in Field.allCases where !wanted[field]!.jEquals(current[field]!) {
             changes.append(Change(field, current[field]!, wanted[field]!))
@@ -322,6 +350,12 @@ public enum FamilyForm {
         var done: Set<String> = ["MARR", "DIV"]
         for field in Field.allCases {
             guard let tag = field.tagValue, after.containsKey(field), done.insert(tag).inserted else { continue }
+            if Typed.`is`(tag) {
+                var changed = LinkedMap<String, String>()
+                for t in Field.allCases where t.tagValue == tag && after.containsKey(t) { changed[t.part()!] = after[t]! }
+                Typed.apply(rec, tag, changed, { create($0, tag) })
+                continue
+            }
             Records.event(rec, tag, { create($0, tag) }, after[Field.of(tag, true)], after[Field.of(tag, false)], false)
         }
         let hidden = after[.HIDDEN]

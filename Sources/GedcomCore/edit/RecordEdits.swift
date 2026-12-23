@@ -208,7 +208,7 @@ public enum RecordEdits {
     }
 
     /// Writes parts in GEDCOM's order (`TYPE`, `DATE`, `PLAC`), keeping other sub-lines.
-    private static func setParts(_ ev: Node, _ parts: LinkedMap<String, String>) {
+    static func setParts(_ ev: Node, _ parts: LinkedMap<String, String>) {
         if let v = parts["type"] { line(ev, "TYPE", v, 0) }
         if let v = parts["date"] { line(ev, "DATE", v, ev.first("TYPE") != nil ? 1 : 0) }
         if let v = parts["place"] {

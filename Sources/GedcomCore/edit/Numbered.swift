@@ -84,7 +84,7 @@ public enum Numbered {
         public func isEmpty() -> Bool { changes.isEmpty }
     }
 
-    private static let NUMBERED = JRegex("(.+?)\\.?(\\d{1,4})(?:\\.(date|place))?")
+    private static let NUMBERED = JRegex("(.+?)\\.?(\\d{1,4})(?:\\.(date|place|type))?")
 
     /// Reads `residence.2.place`, `occupation.2`, `census.3` (the date, as
     /// `census` is) and the aliases the plain fields take (`emigrated.2`).
@@ -157,27 +157,25 @@ public enum Numbered {
 
     /// The numbered lines that follow the field `last` in the form: where it
     /// ends its kind (an event's place, a fact), every later record of the
-    /// kind, date and place together (`residence.2.date`, `residence.2.place`).
+    /// kind, its fields together (`residence.2.date`, `residence.2.place`).
     static func after<F>(_ fields: Fields<F>, _ rec: Node, _ last: F) -> LinkedMap<String, String> {
-        let part = fields.part(last)
-        if part == "value" { return values(fields, rec, last) }
-        if part != "place" { return LinkedMap() }
-        let tag = fields.tag(rec, last)
-        let date = fields.all.first {
-            fields.part($0) == "date" && fields.noun($0) == fields.noun(last) && tag != nil && tag == fields.tag(rec, $0)
+        guard fields.part(last) != nil, let tag = fields.tag(rec, last) else { return LinkedMap() }
+        let kind = fields.all.filter {
+            fields.part($0) != nil && fields.noun($0) == fields.noun(last) && tag == fields.tag(rec, $0)
         }
-        let dates = date.map { values(fields, rec, $0).entries } ?? []
-        let places = values(fields, rec, last).entries
+        if kind.last != last { return LinkedMap() }
+        let all = recorded(rec, tag)
         var out = LinkedMap<String, String>()
-        for (i, pl) in places.enumerated() {
-            if i < dates.count { _ = out.put(dates[i].key, dates[i].value) }
-            _ = out.put(pl.key, pl.value)
+        for i in stride(from: 1, to: all.count, by: 1) {
+            for f in kind { _ = out.put(key(fields, f, i + 1).key(), part(all[i], fields.part(f)!)) }
         }
         return out
     }
 
-    private static func part(_ ev: Node, _ part: String) -> String {
+    /// An event's or fact's `type`, `date`, `place` or `value`.
+    static func part(_ ev: Node, _ part: String) -> String {
         switch part {
+        case "type": return ev.text("TYPE")
         case "date": return ev.text("DATE")
         case "place": return ev.text("PLAC")
         default: return ev.value.jReplace("\n", " ")
@@ -231,13 +229,15 @@ public enum Numbered {
                     let first = parts.keys[0]
                     let noun = first.noun
                     if next == 1 {
-                        throw IllegalArgumentException(noun + "." + String(n) + ": there is no " + noun + " yet; set "
-                            + noun + (first.part == "value" ? "" : ".date or " + noun + ".place") + " first")
+                        let set = Typed.`is`(tag) ? noun + ".type and " + (tag == "FACT" ? noun : noun + ".date")
+                            : noun + (first.part == "value" ? "" : ".date or " + noun + ".place")
+                        throw IllegalArgumentException(noun + "." + String(n) + ": there is no " + noun + " yet; set " + set + " first")
                     }
                     if n != next {
                         throw IllegalArgumentException(noun + "." + String(n) + ": " + String(next - 1)
                             + " recorded, so the next one is " + noun + "." + String(next))
                     }
+                    if Typed.`is`(tag) { _ = try Typed.check(tag, noun + "." + String(n), wanted, nil) }
                     next += 1
                     for k in parts.keys {
                         if let v = wanted[k.part] { changes.append(Change(k.key(), "", v)) }
@@ -277,7 +277,9 @@ public enum Numbered {
         let key = parts.keys[0]
         let noun = key.noun + "." + String(key.n)
         let empty: Bool
-        if key.part == "value" {
+        if Typed.`is`(ev.tag) {
+            empty = try Typed.check(ev.tag, noun, after, ev)
+        } else if key.part == "value" {
             empty = (after["value"] ?? "").isEmpty
             if empty && !ev.children().isEmpty {
                 throw IllegalArgumentException("can't remove the " + noun

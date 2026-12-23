@@ -29,17 +29,21 @@ public enum PersonForm {
         case RETIREMENT_DATE, RETIREMENT_PLACE
         case WILL_DATE, WILL_PLACE
         case PROBATE_DATE, PROBATE_PLACE
+        /// Any other event, which names itself in a `TYPE` ([Typed]).
+        case EVENT_TYPE, EVENT_DATE, EVENT_PLACE
         case DEATH_DATE, DEATH_PLACE
         case BURIAL_DATE, BURIAL_PLACE
         case CREMATION_DATE, CREMATION_PLACE
         case DECEASED
         case OCCUPATION, EDUCATION, RELIGION, TITLE, NATIONALITY
+        /// Any other fact, which names itself in a `TYPE` ([Typed]).
+        case FACT_TYPE, FACT
         case RESIDENCE_DATE, RESIDENCE_PLACE
 
         /// What a tagged field holds: an event's date or place, or an
-        /// attribute's value (`1 OCCU Sailor`). Name, sex and deceased are
-        /// `OTHER`.
-        enum Part { case DATE, PLACE, VALUE, OTHER }
+        /// attribute's value (`1 OCCU Sailor`); a generic event's or fact's
+        /// type. Name, sex and deceased are `OTHER`.
+        enum Part { case TYPE, DATE, PLACE, VALUE, OTHER }
 
         private struct Info {
             let key: String
@@ -94,6 +98,9 @@ public enum PersonForm {
             case .WILL_PLACE: Info("will.place", "WILL", true)
             case .PROBATE_DATE: Info("probate.date", "PROB", true, "probated")
             case .PROBATE_PLACE: Info("probate.place", "PROB", true)
+            case .EVENT_TYPE: Info("event.type", "EVEN", true)
+            case .EVENT_DATE: Info("event.date", "EVEN", true, "even")
+            case .EVENT_PLACE: Info("event.place", "EVEN", true)
             case .DEATH_DATE: Info("death.date", "DEAT", false)
             case .DEATH_PLACE: Info("death.place", "DEAT", false)
             case .BURIAL_DATE: Info("burial.date", "BURI", false)
@@ -106,6 +113,8 @@ public enum PersonForm {
             case .RELIGION: Info("religion", "RELI", true, "faith")
             case .TITLE: Info("title", "TITL", true)
             case .NATIONALITY: Info("nationality", "NATI", true, "citizenship")
+            case .FACT_TYPE: Info("fact.type", "FACT", true)
+            case .FACT: Info("fact", "FACT", true)
             case .RESIDENCE_DATE: Info("residence.date", "RESI", false)
             case .RESIDENCE_PLACE: Info("residence.place", "RESI", false)
             }
@@ -120,7 +129,8 @@ public enum PersonForm {
         var part: Part {
             let i = info
             if i.tag == nil { return .OTHER }
-            return i.key.jEndsWith(".date") ? .DATE : i.key.jEndsWith(".place") ? .PLACE : .VALUE
+            return i.key.jEndsWith(".type") ? .TYPE : i.key.jEndsWith(".date") ? .DATE
+                : i.key.jEndsWith(".place") ? .PLACE : .VALUE
         }
 
         /// Java's `name()`.
@@ -179,7 +189,7 @@ public enum PersonForm {
             }
             if let exact = allCases.first(where: { $0.key == alias }) { return exact }
             let base = alias.jReplaceFirst("\\.date$", "")
-            let lead = allCases.first { $0.extra && $0.part != .PLACE && $0.answersTo(base) }
+            let lead = allCases.first { $0.extra && $0.part != .PLACE && $0.part != .TYPE && $0.answersTo(base) }
             if lead != nil || !alias.jEndsWith("place") { return lead }
             let event = alias.jReplaceFirst("\\.?place$", "")
             return allCases.first { $0.extra && $0.part == .DATE && $0.answersTo(event) }.map { of($0.tagValue!, .PLACE) }
@@ -223,11 +233,7 @@ public enum PersonForm {
         case .DECEASED: return p.isDeceased() ? "yes" : "no"
         default:
             guard let ev = recorded(p.node, f) else { return "" }
-            switch f.part {
-            case .DATE: return ev.text("DATE")
-            case .PLACE: return ev.text("PLAC")
-            default: return ev.value.jReplace("\n", " ")
-            }
+            return Numbered.part(ev, NUMBERED.part(f)!)
         }
     }
 
@@ -260,6 +266,7 @@ public enum PersonForm {
         noun: { $0.noun() },
         part: { f in
             switch f.part {
+            case .TYPE: return "type"
             case .DATE: return "date"
             case .PLACE: return "place"
             case .VALUE: return "value"
@@ -335,7 +342,7 @@ public enum PersonForm {
         var events: [String] = []
         var attributes: [String] = []
         for f in Field.allCases {
-            if !f.extra || f.part == .PLACE || shown(rec, f) { continue }
+            if !f.extra || f.part == .PLACE || Typed.`is`(f.tagValue) || shown(rec, f) { continue }
             if f == .CHRISTENING_DATE && christeningIsBaptism(rec) { continue } // it's the baptism here
             if f.isAttribute() { attributes.append(f.noun()) } else { events.append(f.noun()) }
         }
@@ -348,6 +355,7 @@ public enum PersonForm {
             sb += "#   to add a fact, add a NAME: line for any of\n"
                 + Style.wrap(attributes, "#             ", 79) + "\n"
         }
+        sb += Typed.addable(rec)
         return sb
     }
 
@@ -357,7 +365,8 @@ public enum PersonForm {
         case .BIRTH_DATE, .BIRTH_PLACE, .BAPTISM_DATE, .BAPTISM_PLACE, .CHRISTENING_DATE, .CHRISTENING_PLACE,
              .ADOPTION_DATE, .ADOPTION_PLACE: return 1
         case .DEATH_DATE, .DEATH_PLACE, .BURIAL_DATE, .BURIAL_PLACE, .CREMATION_DATE, .CREMATION_PLACE, .DECEASED: return 3
-        case .OCCUPATION, .EDUCATION, .RELIGION, .TITLE, .NATIONALITY, .RESIDENCE_DATE, .RESIDENCE_PLACE: return 4
+        case .OCCUPATION, .EDUCATION, .RELIGION, .TITLE, .NATIONALITY, .FACT_TYPE, .FACT, .RESIDENCE_DATE, .RESIDENCE_PLACE:
+            return 4
         default: return 2 // the events of a life
         }
     }
@@ -433,9 +442,17 @@ public enum PersonForm {
         }
 
         for f in Field.allCases {
-            if f.isAttribute() && wanted[f]!.isEmpty && !current[f]!.isEmpty && !n.first(f.tagValue!)!.children().isEmpty {
+            if f.isAttribute() && !Typed.`is`(f.tagValue) && wanted[f]!.isEmpty && !current[f]!.isEmpty && !n.first(f.tagValue!)!.children().isEmpty {
                 throw IllegalArgumentException("can't remove the " + f.key + ": it has a date, place, sources or notes; edit the file directly")
             }
+        }
+
+        for tag in ["EVEN", "FACT"] {
+            var parts = LinkedMap<String, String>()
+            for f in Field.allCases where f.tagValue == tag && requested.containsKey(f) {
+                parts[NUMBERED.part(f)!] = wanted[f]!
+            }
+            if !parts.isEmpty { try Typed.check(n, tag, tag == "EVEN" ? "event" : "fact", parts) }
         }
 
         var changes: [Change] = []
@@ -538,7 +555,11 @@ public enum PersonForm {
         var done = SPECIAL_TAGS
         for f in Field.allCases {
             guard let tag = f.tagValue, after.containsKey(f), done.insert(tag).inserted else { continue }
-            if f.isAttribute() {
+            if Typed.`is`(tag) {
+                var changed = LinkedMap<String, String>()
+                for t in Field.allCases where t.tagValue == tag && after.containsKey(t) { changed[NUMBERED.part(t)!] = after[t]! }
+                Typed.apply(rec, tag, changed, { create($0, tag, "") })
+            } else if f.isAttribute() {
                 attribute(rec, tag, after[f]!)
             } else {
                 Records.event(rec, tag, { create($0, tag, "") }, after[Field.of(tag, .DATE)],
@@ -582,7 +603,7 @@ public enum PersonForm {
         case "BURI": return afterOrTrailing(rec, ["DEAT"], tag, value)
         case "CREM": return afterOrTrailing(rec, ["DEAT", "BURI"], tag, value)
         case "PROB": return afterOrTrailing(rec, ["DEAT", "BURI", "CREM"], tag, value)
-        case "OCCU", "EDUC", "RELI", "TITL", "NATI", "RESI": return rec.insertBefore(TRAILING_TAGS, tag, value)
+        case "OCCU", "EDUC", "RELI", "TITL", "NATI", "FACT", "RESI": return rec.insertBefore(TRAILING_TAGS, tag, value)
         default: return rec.insertBefore(BEFORE_DEATH, tag, value)
         }
     }
