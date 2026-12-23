@@ -841,7 +841,9 @@ final class Echo: @unchecked Sendable {
         _ = try e.client.post("daemon/stop", obj("force", true))
         var copy: URL?
         for _ in 0..<100 where copy == nil {
-            if let first = try? FileManager.default.contentsOfDirectory(atPath: e.t.home.recoveryDir.path).first {
+            // not a copy still being written: those are hidden temp files, renamed into place when done
+            if let first = try? FileManager.default.contentsOfDirectory(atPath: e.t.home.recoveryDir.path)
+                .first(where: { !$0.hasPrefix(".") }) {
                 copy = e.t.home.recoveryDir.appendingPathComponent(first)
             } else {
                 Thread.sleep(forTimeInterval: 0.05)
