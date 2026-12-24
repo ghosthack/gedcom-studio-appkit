@@ -142,10 +142,16 @@ export function timeline(events) {
         h('div.event-label', label),
         eventValue(e) ? h('div.event-value', eventValue(e)) : null,
         e.date ? h('div.event-date', [icon('calendar'), h('span', prettyDate(e.date))]) : null,
-        e.place ? h('div.event-place', [icon('pin'), h('span', e.place)]) : null,
+        e.place ? h('div.event-place', [icon('pin'), h('span', placeText(e))]) : null,
       ]),
     ]);
   }));
+}
+
+/** Where a birth, death or burial happened says so, as a residence's address may sit beside it. */
+const PLACE_OF = { BIRT: 'birth', DEAT: 'death', BURI: 'burial' };
+function placeText(e) {
+  return PLACE_OF[e.tag] ? `Place of ${PLACE_OF[e.tag]}: ${e.place}` : e.place;
 }
 
 export function notesBlock(notes) {

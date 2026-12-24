@@ -64,6 +64,9 @@ public struct Event: Equatable, @unchecked Sendable {
     ///   keeps its place in the file next to `14 MAR 1979`.
     /// - An undated event stays after the event before it in the file; an
     ///   undated birth stays first.
+    /// - On the same date, death comes after everything else, and burial or
+    ///   cremation after death: an occupation or residence recorded in a death
+    ///   act is his life up to then, not after it.
     ///
     /// Each dated event carries the undated ones after it; the runs are then
     /// insertion-sorted, which is stable and needs no total order.
@@ -81,11 +84,28 @@ public struct Event: Equatable, @unchecked Sendable {
             if !d.hasYear() && run[0].tag == "BIRT" {
                 at = 0
             } else if d.hasYear() {
-                while at > 0 && after(sorted[at - 1][0].date, d) { at -= 1 }
+                while at > 0 && before(run[0], sorted[at - 1][0]) { at -= 1 }
             }
             sorted.insert(run, at: at)
         }
         return sorted.flatMap { $0 }
+    }
+
+    /// Whether dated `e` goes before `prev`: `prev` is surely later, or the
+    /// two tie and `prev` ends a life that `e` doesn't end as late.
+    private static func before(_ e: Event, _ prev: Event) -> Bool {
+        let p = prev.date
+        if after(p, e.date) { return true }
+        return p.hasYear() && !after(e.date, p) && ending(prev.tag) > ending(e.tag)
+    }
+
+    /// 1 for death, 2 for burial or cremation, 0 for the rest of a life.
+    private static func ending(_ tag: String) -> Int {
+        switch tag {
+        case "DEAT": return 1
+        case "BURI", "CREM": return 2
+        default: return 0
+        }
     }
 
     /// Whether `a` is surely later than `b`; an undated `a` (a leading run) never is.

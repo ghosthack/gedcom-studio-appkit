@@ -165,7 +165,7 @@ enum PersonView {
             }
             var detail: [String] = []
             if !e.date.isBlank { detail.append(e.date) }
-            if !e.place.isBlank { detail.append(e.place) }
+            if !e.place.isBlank { detail.append(TimelineRow.place(e)) }
             if !detail.isEmpty {
                 let d = Ui.paragraph(detail.joined(separator: "  ·  "))
                 d.textColor = Ui.muted
@@ -184,6 +184,17 @@ enum PersonView {
         }
 
         required init?(coder: NSCoder) { fatalError() }
+
+        /// Where a birth, death or burial happened says so, as a residence's
+        /// address may sit beside it.
+        static func place(_ e: Model.Event) -> String {
+            switch e.tag {
+            case "BIRT": return "Place of birth: " + e.place
+            case "DEAT": return "Place of death: " + e.place
+            case "BURI": return "Place of burial: " + e.place
+            default: return e.place
+            }
+        }
 
         static func age(_ e: Model.Event, _ born: Int?) -> String? {
             guard let born, let year = e.year, e.tag != "BIRT" else { return nil }

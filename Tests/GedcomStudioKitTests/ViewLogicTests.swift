@@ -28,6 +28,16 @@ struct ViewLogicTests {
         XCTAssertNil(PersonView.TimelineRow.age(death, nil))
     }
 
+    @Test func testBirthDeathAndBurialPlacesSaySo() {
+        func ev(_ tag: String) -> Model.Event {
+            Model.Event(tag: tag, label: tag, type: "", date: "", year: nil, place: "Quilmes", value: "")
+        }
+        XCTAssertEqual("Place of birth: Quilmes", PersonView.TimelineRow.place(ev("BIRT")))
+        XCTAssertEqual("Place of death: Quilmes", PersonView.TimelineRow.place(ev("DEAT")))
+        XCTAssertEqual("Place of burial: Quilmes", PersonView.TimelineRow.place(ev("BURI")))
+        XCTAssertEqual("Quilmes", PersonView.TimelineRow.place(ev("RESI")))
+    }
+
     @Test func testOwnFamiliesMostRecentFirst() {
         func fam(_ key: String, married: Int? = nil, childBorn: [String] = []) -> Model.OwnFamily {
             let m = married.map { Model.Event(tag: "MARR", label: "Married", type: "", date: "\($0)", year: $0, place: "", value: "") }

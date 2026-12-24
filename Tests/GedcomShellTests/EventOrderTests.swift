@@ -58,7 +58,7 @@ import Testing
         var found: [String] = []
         for line in text.jLines() {
             let l = line.jStrip()
-            for lab in labels where l.jStartsWith(lab + " ") { found.append(lab) }
+            if let lab = labels.first(where: { l.jStartsWith($0 + " ") }) { found.append(lab) }
         }
         XCTAssertEqual(labels, found, text)
     }
@@ -72,6 +72,39 @@ import Testing
         assertOrder(expected, run("show /families/F1"))
         assertOrder(expected, run("show"))
         assertOrder(expected, run("show /people/I2"))
+    }
+
+    /// Mariano's occupation and address come from his death act, so they
+    /// carry his date of death; they are his life up to it, not after it.
+    @Test func testDeathAndBurialComeLastOnTheirDay() {
+        let g = Genealogy.of("""
+            0 HEAD
+            0 @I1@ INDI
+            1 NAME Mariano /Lombardo/
+            1 BIRT
+            2 DATE 8 JUN 1892
+            1 BURI
+            2 DATE 8 JUN 1946
+            1 DEAT
+            2 DATE 8 JUN 1946
+            2 PLAC Allison Bell 770, Quilmes
+            1 OCCU Carpintero
+            2 DATE 8 JUN 1946
+            1 RESI
+            2 DATE 1946
+            2 PLAC José C. Matienzo 54, Quilmes
+            1 RESI
+            2 DATE 9 JUN 1946
+            2 PLAC Nowhere
+            0 TRLR
+
+            """)
+        let shell = makeShell(g, "I1", out)
+        out.reset()
+        shell.execute("show")
+        let r = out.string()
+        assertOrder(["Born", "Occupation", "Residence", "Died", "Buried", "Residence"], r)
+        XCTAssertTrue(r.jIndexOf("Matienzo") < r.jIndexOf("Nowhere"), r)
     }
 
     @Test func testRawKeepsTheFileOrder() {
